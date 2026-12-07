@@ -413,12 +413,12 @@ export function registerTools(server: McpServer) {
     "Send a prompt to Gemini via DataForSEO and get the response.",
     {
       prompt: z.string().describe("User prompt"),
-      model_name: z.string().optional().describe("Model identifier, e.g. 'gemini-2.5-flash'."),
+      model_name: z.string().optional().describe("Model identifier. Default: gemini-3-flash-preview."),
       web_search: z.boolean().optional(),
       system_message: z.string().optional(),
     },
     async ({ prompt, model_name, web_search, system_message }) => {
-      const body: Record<string, unknown> = { user_prompt: prompt, model_name: model_name ?? "gemini-2.5-flash" };
+      const body: Record<string, unknown> = { user_prompt: prompt, model_name: model_name ?? "gemini-3-flash-preview" };
       if (web_search !== undefined) body.web_search = web_search;
       if (system_message) body.system_message = system_message;
       const result = await post("/ai_optimization/gemini/llm_responses/live", body);
