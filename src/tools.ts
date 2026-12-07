@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { post, get } from "./dataforseo-client.js";
+import { buildBusinessListingsBody, buildKeywordIdeasBody, buildLlmMentionsTopDomainsBody } from "./seo-contracts.js";
 
 // Helper to format results
 function formatResult(data: unknown): string {
@@ -46,8 +47,8 @@ export function registerTools(server: McpServer) {
     async ({ keyword, location_code, language_code, device, depth }) => {
       const result = await post("/serp/google/organic/task_post", {
         keyword,
-        location_code: location_code ?? 2840,
-        language_code: language_code ?? "en",
+        location_code: location_code ?? 2170,
+        language_code: language_code ?? "es",
         device: device ?? "desktop",
         depth: depth ?? 100,
       });
@@ -341,10 +342,13 @@ export function registerTools(server: McpServer) {
       if (domain) target.push({ domain });
       if (keyword) target.push({ keyword });
       if (target.length === 0) throw new Error("Provide at least one of: domain, keyword");
+      if ((platform ?? "google") === "chat_gpt" && ((location_code !== undefined && location_code !== 2840) || (language_code !== undefined && language_code !== "en"))) {
+        throw new Error("DataForSEO LLM mentions supports ChatGPT only for US English (location_code 2840, language_code en); use platform google for another location");
+      }
       const result = await post("/ai_optimization/llm_mentions/search/live", {
         target,
-        location_code: location_code ?? 2840,
-        language_code: language_code ?? "en",
+        location_code: location_code ?? ((platform ?? "google") === "chat_gpt" ? 2840 : 2170),
+        language_code: language_code ?? ((platform ?? "google") === "chat_gpt" ? "en" : "es"),
         platform: platform ?? "google",
         limit: limit ?? 50,
       });
@@ -363,13 +367,7 @@ export function registerTools(server: McpServer) {
       limit: z.number().optional(),
     },
     async ({ keywords, location_code, language_code, platform, limit }) => {
-      const result = await post("/ai_optimization/llm_mentions/top_domains/live", {
-        keywords,
-        location_code: location_code ?? 2840,
-        language_code: language_code ?? "en",
-        platform: platform ?? "google",
-        limit: limit ?? 50,
-      });
+      const result = await post("/ai_optimization/llm_mentions/top_domains/live", buildLlmMentionsTopDomainsBody({ keywords, location_code, language_code, platform, limit }));
       return { content: [{ type: "text" as const, text: formatResult(result) }] };
     }
   );
@@ -402,8 +400,7 @@ export function registerTools(server: McpServer) {
       system_message: z.string().optional(),
     },
     async ({ prompt, model_name, web_search, system_message }) => {
-      const body: Record<string, unknown> = { user_prompt: prompt };
-      if (model_name) body.model_name = model_name;
+      const body: Record<string, unknown> = { user_prompt: prompt, model_name: model_name ?? "claude-sonnet-4-5" };
       if (web_search !== undefined) body.web_search = web_search;
       if (system_message) body.system_message = system_message;
       const result = await post("/ai_optimization/claude/llm_responses/live", body);
@@ -421,8 +418,7 @@ export function registerTools(server: McpServer) {
       system_message: z.string().optional(),
     },
     async ({ prompt, model_name, web_search, system_message }) => {
-      const body: Record<string, unknown> = { user_prompt: prompt };
-      if (model_name) body.model_name = model_name;
+      const body: Record<string, unknown> = { user_prompt: prompt, model_name: model_name ?? "gemini-2.5-flash" };
       if (web_search !== undefined) body.web_search = web_search;
       if (system_message) body.system_message = system_message;
       const result = await post("/ai_optimization/gemini/llm_responses/live", body);
@@ -632,12 +628,7 @@ export function registerTools(server: McpServer) {
       limit: z.number().optional(),
     },
     async ({ keyword, location_code, language_code, limit }) => {
-      const result = await post("/dataforseo_labs/google/keyword_ideas/live", {
-        keyword,
-        location_code: location_code ?? 2840,
-        language_code: language_code ?? "en",
-        limit: limit ?? 50,
-      });
+      const result = await post("/dataforseo_labs/google/keyword_ideas/live", buildKeywordIdeasBody({ keyword, location_code, language_code, limit }));
       return { content: [{ type: "text" as const, text: formatResult(result) }] };
     }
   );
@@ -1426,16 +1417,12 @@ export function registerTools(server: McpServer) {
     {
       keyword: z.string().optional().describe("Business search keyword"),
       categories: z.array(z.string()).optional(),
+      location_coordinate: z.string().optional().describe("latitude,longitude,radius-km; e.g. 4.7110,-74.0721,10"),
       location_code: z.number().optional(),
       limit: z.number().optional(),
     },
-    async ({ keyword, categories, location_code, limit }) => {
-      const result = await post("/business_data/business_listings/search/live", {
-        keyword,
-        categories,
-        location_coordinate: undefined,
-        limit: limit ?? 20,
-      });
+    async ({ keyword, categories, location_coordinate, location_code, limit }) => {
+      const result = await post("/business_data/business_listings/search/live", buildBusinessListingsBody({ keyword, categories, location_coordinate, location_code, limit }));
       return { content: [{ type: "text" as const, text: formatResult(result) }] };
     }
   );
@@ -1742,7 +1729,7 @@ export function registerTools(server: McpServer) {
     "Get list of available location codes for DataForSEO API.",
     {},
     async () => {
-      const result = await get("/appendix/locations_and_languages");
+      const result = await get("/dataforseo_labs/locations_and_languages");
       return { content: [{ type: "text" as const, text: formatResult(result) }] };
     }
   );
