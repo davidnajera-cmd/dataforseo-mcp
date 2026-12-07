@@ -17,6 +17,16 @@ export function idempotencyKeyFingerprint(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
+/**
+ * OAuth-hosted MCP clients cannot always attach custom headers. Bind a stable
+ * fallback to their persisted actor id and complete request fingerprint so
+ * server-side retries remain deduplicated.
+ */
+export function serverGeneratedIdempotencyKey(actorKeyId: number, toolName: string, request: unknown): string {
+  const tool = toolName.replace(/[^A-Za-z0-9._:-]/g, "_").slice(0, 48);
+  return `server-${actorKeyId}-${tool}-${executionRequestFingerprint(request).slice(0, 48)}`;
+}
+
 /** A trace may reference an internal key row, never a raw key or key hash. */
 export function normalizeTraceActorKeyId(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;

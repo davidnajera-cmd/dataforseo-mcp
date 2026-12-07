@@ -4,7 +4,7 @@ import { MCP_API_KEY_REQUESTS_PER_MINUTE, consumeMcpApiKeyQuota, validateApiKey,
 import { isValidBundle, type BundleName } from "../src/bundles.js";
 import { isMutatingMcpTool, requestedMcpToolName } from "../src/mcp-permissions.js";
 import { authorizeMcpToolCall, getMcpToolCapability, requiresMcpIdempotency } from "../src/mcp-capabilities.js";
-import { executionRequestFingerprint, executionTraceFinalState, idempotencyKeyFingerprint, normalizeIdempotencyKey, normalizeTraceActorKeyId, redactExecutionArguments } from "../src/mcp-execution-trace.js";
+import { executionRequestFingerprint, executionTraceFinalState, idempotencyKeyFingerprint, normalizeIdempotencyKey, normalizeTraceActorKeyId, redactExecutionArguments, serverGeneratedIdempotencyKey } from "../src/mcp-execution-trace.js";
 import { finishMcpExecutionRun, startMcpExecutionRun } from "../src/persistence-store.js";
 import { findOutOfScopeOwnedHosts } from "../src/mcp-domain-scope.js";
 import { randomUUID } from "node:crypto";
@@ -112,7 +112,7 @@ export default async function handler(
     }
     const toolName = requestedMcpToolName(body);
     const requestedIdempotencyKey = headerString(req.headers["x-mcp-idempotency-key"]);
-    const idempotencyKey = normalizeIdempotencyKey(requestedIdempotencyKey);
+    let idempotencyKey = normalizeIdempotencyKey(requestedIdempotencyKey);
     if (requestedIdempotencyKey && !idempotencyKey) {
       res.writeHead(400, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: "invalid_idempotency_key", hint: "Use 8-128 letters, digits, dots, colons, underscores, or hyphens." }));
@@ -128,9 +128,12 @@ export default async function handler(
       return;
     }
     if (capability && requiresMcpIdempotency(capability) && !idempotencyKey) {
-      res.writeHead(400, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "idempotency_key_required", tool: toolName, hint: "Set x-mcp-idempotency-key before invoking this non-idempotent operation." }));
-      return;
+      if (!actorKeyId) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "idempotency_key_required", tool: toolName, hint: "Set x-mcp-idempotency-key before invoking this non-idempotent operation." }));
+        return;
+      }
+      idempotencyKey = serverGeneratedIdempotencyKey(actorKeyId, toolName!, body);
     }
     const trace = toolName ? (() => {
       const traceId = randomUUID();
