@@ -18,6 +18,33 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+function hostMatchesDomain(value: unknown, domain: string): boolean {
+  const expected = domain.toLowerCase();
+  const raw = String(value ?? "").trim().toLowerCase();
+  if (!raw) return false;
+  try {
+    const host = new URL(raw.includes("://") ? raw : `https://${raw}`).hostname.toLowerCase();
+    return host === expected || host.endsWith(`.${expected}`);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Google sometimes wraps an organic result in google.com/goto. DataForSEO then
+ * reports google.com as `domain`, but preserves the destination in breadcrumb.
+ * Accept only host-shaped evidence from the item itself; never infer from title.
+ */
+export function rankingItemMatchesDomain(item: Record<string, unknown>, domain: string): boolean {
+  if (hostMatchesDomain(item.domain, domain) || hostMatchesDomain(item.url, domain) || hostMatchesDomain(item.relative_url, domain)) return true;
+  const breadcrumb = item.breadcrumb;
+  if (typeof breadcrumb === "string") {
+    const candidate = breadcrumb.split(/[›>]/, 1)[0].trim();
+    return hostMatchesDomain(candidate, domain);
+  }
+  return false;
+}
+
 async function fetchRanking(keyword: string, domain: string, countryCode: string): Promise<Omit<RankingResult, "keyword_id" | "keyword" | "domain">> {
   const locationCode = LOCATION_BY_COUNTRY[countryCode] ?? 2840;
   const response = await post("/serp/google/organic/live/advanced", {
@@ -35,8 +62,7 @@ async function fetchRanking(keyword: string, domain: string, countryCode: string
   let position: number | null = null;
   let url_ranking: string | null = null;
   for (const item of items) {
-    const itemDomain = String(item.domain ?? "").toLowerCase();
-    if (itemDomain === domain.toLowerCase() || itemDomain.endsWith(`.${domain.toLowerCase()}`)) {
+    if (rankingItemMatchesDomain(item, domain)) {
       const rank = Number(item.rank_absolute ?? item.rank_group ?? 0);
       if (rank && (position === null || rank < position)) {
         position = rank;
