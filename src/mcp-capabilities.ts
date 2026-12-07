@@ -143,6 +143,14 @@ export function getMcpToolCapability(tool: string): McpToolCapability {
   if (tool === "keyword_universe_list" || tool === "snapshot_runs_list") {
     return { tool, operation: "read", capability: "history:read", approval_required: false, idempotent: true, freshness: "historical", cost_tier: "included" };
   }
+  // Provider reporting endpoints are idempotent reads even when their names
+  // contain conservative mutation verbs such as analyze, run, or request.
+  // Keep genuine task creation and state changes below the mutation gate.
+  const providerRead = /^(?:ai_optimization_|content_analysis_|ahrefs_|semrush_|market_|adlib_|app_|appendix_|gtm_|pagespeed_|redirect_chain_check$|competitor_domain_gap$|seo_workflow_playbook$|site_verification_list$)/.test(tool)
+    || (tool.startsWith("onpage_") && tool !== "onpage_task_post")
+    || (tool.startsWith("business_") && !tool.endsWith("_task_post"))
+    || /^merchant_.*_live$/.test(tool);
+  if (providerRead) return { tool, ...READ_SEO };
   if (isMutatingMcpTool(tool)) {
     if (tool.startsWith("zernio_")) {
       return { tool, operation: "write", capability: "social:publish", approval_required: true, idempotent: false, freshness: "live", cost_tier: "variable" };

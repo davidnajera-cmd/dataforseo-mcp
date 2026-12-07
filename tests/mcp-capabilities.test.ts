@@ -44,6 +44,24 @@ test("classifies bounded external lookups as reads so MCP clients do not need an
   }
 });
 
+test("keeps provider read families readable before mutation-name heuristics", () => {
+  for (const tool of [
+    "ai_optimization_chatgpt_mentions", "onpage_pages", "content_analysis_summary",
+    "business_data_google_reviews", "ahrefs_domain_rating", "semrush_domain_overview",
+    "merchant_google_products_live", "market_keyword_trends", "adlib_facebook_search",
+    "app_data_summary", "appendix_user_data", "gtm_containers_list",
+    "site_verification_list", "redirect_chain_check", "competitor_domain_gap",
+    "seo_workflow_playbook", "pagespeed_analyze_url",
+  ]) {
+    const capability = getMcpToolCapability(tool);
+    assert.equal(capability.operation, "read", tool);
+    assert.equal(requiresMcpIdempotency(capability), false, tool);
+  }
+  for (const tool of ["onpage_task_post", "business_data_task_post", "snapshot_run_now", "backlog_update_status", "keyword_universe_add", "bing_submit_url"]) {
+    assert.notEqual(getMcpToolCapability(tool).operation, "read", tool);
+  }
+});
+
 test("classifies historical listings as reads without an idempotency header", () => {
   const capability = getMcpToolCapability("keyword_universe_list");
   assert.equal(capability.operation, "read");
