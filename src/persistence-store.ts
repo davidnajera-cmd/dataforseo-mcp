@@ -372,6 +372,15 @@ export async function startSnapshotRun(runKind: string): Promise<number> {
   const sql = getPersistenceSql();
   if (!sql) throw new Error("DATABASE_URL not configured");
   await ensurePersistenceSchema();
+  // A serverless timeout can terminate a run before runSnapshot reaches its
+  // normal finalizer. Close only clearly abandoned records before recording
+  // the new run so health reporting remains truthful.
+  await sql`
+    update seo_snapshot_runs
+    set ended_at = now(), status = 'failed',
+      errors = coalesce(errors, '[]'::jsonb) || jsonb_build_array(jsonb_build_object('error', 'snapshot_timeout_or_abandoned'))
+    where status = 'running' and started_at < now() - interval '15 minutes'
+  `;
   const rows = await sql`
     insert into seo_snapshot_runs (run_kind, status) values (${runKind}, 'running') returning id
   ` as Array<{ id: number }>;

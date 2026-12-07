@@ -154,6 +154,7 @@ export function getMcpToolCapability(tool: string): McpToolCapability {
     || (tool.startsWith("onpage_") && tool !== "onpage_task_post")
     || (tool.startsWith("business_") && !tool.endsWith("_task_post"))
     || /^merchant_.*_live$/.test(tool);
+  if (tool === "keyword_cluster_builder" || tool === "seo_legacy_redirect_audit") return { tool, ...READ_SEO };
   if (providerRead) return { tool, ...READ_SEO };
   if (isMutatingMcpTool(tool)) {
     if (tool.startsWith("zernio_")) {

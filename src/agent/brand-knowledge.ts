@@ -220,11 +220,11 @@ export const DNA_ACADEMICOS: ProgramaAcademico[] = [
     ],
   },
   {
-    slug: "voz-y-escena",
+    slug: "voz-escena",
     name: "Voz y Escena",
     short_name: "Voz y Escena",
     category: "academico-corta-duracion",
-    url_path: "/programas/voz-y-escena",
+    url_path: "/programas/voz-escena",
     duracion_estandar_meses: 12,
     duracion_intensivo_meses: 6,
     modalidades: ["Presencial", "Hibrida", "Virtual"],

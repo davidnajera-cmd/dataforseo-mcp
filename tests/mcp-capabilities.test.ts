@@ -51,7 +51,7 @@ test("keeps provider read families readable before mutation-name heuristics", ()
     "merchant_google_products_live", "market_keyword_trends", "adlib_facebook_search",
     "app_data_summary", "appendix_user_data", "gtm_containers_list",
     "site_verification_list", "redirect_chain_check", "competitor_domain_gap",
-    "seo_workflow_playbook", "pagespeed_analyze_url",
+    "seo_workflow_playbook", "pagespeed_analyze_url", "keyword_cluster_builder", "seo_legacy_redirect_audit",
   ]) {
     const capability = getMcpToolCapability(tool);
     assert.equal(capability.operation, "read", tool);

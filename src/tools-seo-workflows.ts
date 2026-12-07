@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { post, get } from "./dataforseo-client.js";
+import { buildDomainIntersectionBody } from "./seo-contracts.js";
 import { gscPost } from "./gsc-client.js";
 import { ahrefsRequest, semrushRequest } from "./premium-seo-client.js";
 
@@ -92,20 +93,13 @@ export function registerSeoWorkflowTools(server: McpServer) {
     "Find keyword overlap/gaps between DNA Music and competitors using DataForSEO Labs domain intersection.",
     {
       domain: z.string(),
-      competitors: z.array(z.string()).min(1).max(4),
+      competitors: z.array(z.string()).length(1).describe("Exactly one competitor; the upstream endpoint supports target1 and target2."),
       location_code: z.number().optional(),
       language_code: z.string().optional(),
       limit: z.number().optional(),
     },
     async ({ domain, competitors, location_code, language_code, limit }) => {
-      const targets: Record<string, string> = { "1": domain };
-      competitors.forEach((competitor, index) => { targets[String(index + 2)] = competitor; });
-      const result = await post("/dataforseo_labs/google/domain_intersection/live", {
-        targets,
-        location_code: location_code ?? 2170,
-        language_code: language_code ?? "es",
-        limit: limit ?? 100,
-      });
+      const result = await post("/dataforseo_labs/google/domain_intersection/live", buildDomainIntersectionBody({ domain, competitors, location_code, language_code, limit }));
       return { content: [{ type: "text" as const, text: formatResult(result) }] };
     }
   );
