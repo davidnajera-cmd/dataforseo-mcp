@@ -29,7 +29,10 @@ export function serverGeneratedIdempotencyKey(actorKeyId: number, toolName: stri
 
 /** A trace may reference an internal key row, never a raw key or key hash. */
 export function normalizeTraceActorKeyId(value: unknown): number | null {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
+  if (typeof value === "number") return Number.isSafeInteger(value) && value > 0 ? value : null;
+  if (typeof value !== "string" || !/^[1-9]\d*$/.test(value)) return null;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
 export function executionTraceFinalState(statusCode: number): { status: "completed" } | { status: "failed"; error_code: string } {

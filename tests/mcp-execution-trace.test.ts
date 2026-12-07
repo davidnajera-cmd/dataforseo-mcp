@@ -20,7 +20,10 @@ test("maps HTTP results to a safe terminal trace state", () => {
 
 test("only persists an internal positive API key identifier for trace attribution", () => {
   assert.equal(normalizeTraceActorKeyId(42), 42);
+  assert.equal(normalizeTraceActorKeyId("42"), 42);
   assert.equal(normalizeTraceActorKeyId(0), null);
+  assert.equal(normalizeTraceActorKeyId("0"), null);
+  assert.equal(normalizeTraceActorKeyId("42.5"), null);
   assert.equal(normalizeTraceActorKeyId("dnamcp_raw_secret"), null);
 });
 
