@@ -79,6 +79,14 @@ test("keeps job-creating crawls protected as paid dispatches", () => {
   assert.equal(requiresMcpIdempotency(capability), true);
 });
 
+test("keeps the synchronous on-page crawl protected because it posts a provider task", () => {
+  const capability = getMcpToolCapability("onpage_full_crawl_sync");
+  assert.equal(capability.operation, "paid_dispatch");
+  assert.equal(capability.capability, "research:paid_dispatch");
+  assert.equal(capability.approval_required, true);
+  assert.equal(requiresMcpIdempotency(capability), true);
+});
+
 test("requires an explicit granular capability for sensitive tool calls", () => {
   assert.deepEqual(
     authorizeMcpToolCall("gsc_sitemaps_submit", ["gsc:read"], false),

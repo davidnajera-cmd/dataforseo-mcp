@@ -87,6 +87,10 @@ const OVERRIDES: Record<string, CapabilityOverride> = {
     operation: "paid_dispatch", capability: "research:paid_dispatch", approval_required: true,
     idempotent: false, freshness: "live", cost_tier: "variable",
   },
+  onpage_full_crawl_sync: {
+    operation: "paid_dispatch", capability: "research:paid_dispatch", approval_required: true,
+    idempotent: false, freshness: "live", cost_tier: "variable",
+  },
   seo_audit_scorecard: {
     operation: "read", capability: "seo:read", approval_required: false,
     idempotent: true, freshness: "static", cost_tier: "included",
