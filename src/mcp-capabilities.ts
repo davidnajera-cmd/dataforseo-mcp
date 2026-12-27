@@ -43,6 +43,10 @@ const OVERRIDES: Record<string, CapabilityOverride> = {
     operation: "read", capability: "mcp:read", approval_required: false,
     idempotent: true, freshness: "live", cost_tier: "included",
   },
+  mcp_system_health: {
+    operation: "read", capability: "mcp:read", approval_required: false,
+    idempotent: true, freshness: "live", cost_tier: "included",
+  },
   seo_market_brief: {
     operation: "read", capability: "history:read", approval_required: false,
     idempotent: true, freshness: "historical", cost_tier: "included",

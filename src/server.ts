@@ -29,6 +29,7 @@ import { registerCapabilityTools } from "./tools-capabilities.js";
 import { registerVideoEvidenceTools } from "./tools-video-evidence.js";
 import { registerSeoAuditEngineTools } from "./tools-seo-audit-engine.js";
 import { registerMarketBriefTools } from "./tools-market-brief.js";
+import { registerSystemHealthTools } from "./tools-system-health.js";
 import { isToolInBundle, type BundleName } from "./bundles.js";
 
 const SERVER_INSTRUCTIONS = `# SEO MCP Server
@@ -237,6 +238,7 @@ export function createServer(options: { bundle?: BundleName; actorKeyId?: number
   // Central evidence contract for specialist audit skills and audit reviews
   registerSeoAuditEngineTools(server);
   registerMarketBriefTools(server);
+  registerSystemHealthTools(server);
 
   // Apify growth stack: MCP connector setup + search + prospecting + brand collabs + Tripadvisor enrichment
   registerApifyGrowthTools(server);
