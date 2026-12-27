@@ -29,12 +29,14 @@
     "api/variables.ts": { "maxDuration": 60 },
     "api/backlog.ts": { "maxDuration": 300 },
     "api/cron/snapshot.ts": { "maxDuration": 300 },
+    "api/cron/snapshot-weekly.ts": { "maxDuration": 300 },
     "api/cron/agent.ts": { "maxDuration": 300 },
     "api/cron/slack-sync.ts": { "maxDuration": 120 },
     "api/cron/gbp-backfill.ts": { "maxDuration": 280 }
   },
   "crons": [
     { "path": "/api/cron/snapshot", "schedule": "0 6 * * *" },
+    { "path": "/api/cron/snapshot-weekly", "schedule": "0 8 * * 1-3" },
     { "path": "/api/cron/agent", "schedule": "30 6 * * *" },
     { "path": "/api/cron/slack-sync", "schedule": "0 */2 * * *" },
     { "path": "/api/cron/gbp-backfill", "schedule": "0 7 * * 1" }

@@ -28,11 +28,12 @@ import { registerGoogleBusinessHistoryTools } from "./tools-google-business-hist
 import { registerCapabilityTools } from "./tools-capabilities.js";
 import { registerVideoEvidenceTools } from "./tools-video-evidence.js";
 import { registerSeoAuditEngineTools } from "./tools-seo-audit-engine.js";
+import { registerMarketBriefTools } from "./tools-market-brief.js";
 import { isToolInBundle, type BundleName } from "./bundles.js";
 
 const SERVER_INSTRUCTIONS = `# SEO MCP Server
 
-This MCP exposes 227 tools for the **DNA Music** ecosystem (3 sites: dnamusic.edu.co, dnamusic.mx, latiendadeaudio.com). Tools are organized by source and purpose. Read this once to know which tools to combine for common analyses.
+This MCP exposes country-aware SEO tools for **DNA Music**. Call mcp_capabilities_list for the exact tools in your bundle and seo_market_brief for an evidence brief from persisted data. A missing data source is not a zero. The seven primary sites and two legacy country subdomains are configured at runtime.
 
 ## ⚠ Brand naming rule (HARD)
 
@@ -104,13 +105,13 @@ Other prebuilt playbooks: "competitor_analysis", "content_opportunity_brief", "b
 
 ## Conventions
 
-- Sites are addressed by domain: "dnamusic.edu.co" | "dnamusic.mx" | "latiendadeaudio.com".
+- Sites are addressed by domain. Use seo_market_brief to see which sites and countries currently have data.
 - For Colombia (dnamusic.edu.co + latiendadeaudio.com): location_code 2170, language_code "es".
 - For Mexico: location_code 2484.
 - GSC properties are stored in runtime variables DNA_SITE_CO/MX/LTA. Default for CO is "https://dnamusic.edu.co/" (URL prefix).
 - Brand catalog tools (brand_*) ONLY apply to dnamusic.edu.co. dnamusic.mx has a different/incomplete offer.
 - The Postgres history is the cheapest source: prefer history_* tools over live calls when the question is about trends.
-- The agent (agent_run_now) costs ~$0.55 per run; only trigger when needed. The cron runs daily at 06:30 UTC anyway.
+- Paid tool costs vary by provider and request. Check current balance and limits before starting paid jobs.
 
 ## Tool families (high level)
 
@@ -151,22 +152,25 @@ export function createServer(options: { bundle?: BundleName; actorKeyId?: number
   // reuse the existing register* functions unchanged. The MCP SDK's `tool` is
   // heavily overloaded with Zod generics, so we use `any` here to bypass the
   // overload resolution complexity.
-  if (bundle !== "full") {
+  const registeredNames = new Set<string>();
+  {
     /* eslint-disable @typescript-eslint/no-explicit-any */
     const serverAny = server as any;
     const originalTool = serverAny.tool.bind(server);
     serverAny.tool = (...args: any[]) => {
       const name = args[0];
-      if (typeof name === "string" && !isToolInBundle(name, bundle)) {
+      if (typeof name === "string" && bundle !== "full" && !isToolInBundle(name, bundle)) {
         return undefined;
       }
-      return originalTool(...args);
+      const registered = originalTool(...args);
+      if (typeof name === "string") registeredNames.add(name);
+      return registered;
     };
     /* eslint-enable @typescript-eslint/no-explicit-any */
   }
 
   // DataForSEO API tools (SERP, Keywords, Backlinks, OnPage, Labs, etc.)
-  registerCapabilityTools(server, options.actorKeyId);
+  registerCapabilityTools(server, options.actorKeyId, () => [...registeredNames]);
 
   registerTools(server);
 
@@ -232,6 +236,7 @@ export function createServer(options: { bundle?: BundleName; actorKeyId?: number
 
   // Central evidence contract for specialist audit skills and audit reviews
   registerSeoAuditEngineTools(server);
+  registerMarketBriefTools(server);
 
   // Apify growth stack: MCP connector setup + search + prospecting + brand collabs + Tripadvisor enrichment
   registerApifyGrowthTools(server);

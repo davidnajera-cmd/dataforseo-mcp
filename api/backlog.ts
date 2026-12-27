@@ -1,10 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { listBacklog, getBacklogTask, updateTaskStatus, addTaskNote, listAgentRuns, getBacklogStats, BacklogStatus, BacklogPriority, BacklogCategory } from "../src/backlog-store.js";
+import { listBacklog, getBacklogTask, updateTaskStatus, addTaskNote, listAgentRuns, getBacklogStats, previewBacklogCleanup, BacklogStatus, BacklogPriority, BacklogCategory } from "../src/backlog-store.js";
 import { assertVariablesAdminToken, clearRuntimeVariableCache } from "../src/runtime-config.js";
 import { clearGoogleAccessTokenCache } from "../src/gsc-client.js";
 import { runAgent } from "../src/agent/pipeline.js";
 import { cleanupSlackBacklog } from "../src/slack-sync.js";
 import { assertDashboardSession } from "../src/dashboard-auth.js";
+import { createManualTask } from "../src/manual-task.js";
 
 export const config = { maxDuration: 300 };
 
@@ -53,6 +54,11 @@ export default async function handler(
       return;
     }
 
+    if (req.method === "GET" && action === "cleanup_preview") {
+      send(res, 200, await previewBacklogCleanup());
+      return;
+    }
+
     if (req.method === "POST" && action === "run_agent") {
       assertVariablesAdminToken(header(req, "x-admin-token"));
       clearRuntimeVariableCache();
@@ -67,6 +73,12 @@ export default async function handler(
       clearRuntimeVariableCache();
       const result = await cleanupSlackBacklog();
       send(res, 200, result);
+      return;
+    }
+
+    if (req.method === "POST" && action === "create") {
+      assertVariablesAdminToken(header(req, "x-admin-token"));
+      send(res, 200, await createManualTask(await readJson(req)));
       return;
     }
 

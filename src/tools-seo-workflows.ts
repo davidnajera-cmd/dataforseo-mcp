@@ -3,7 +3,6 @@ import { z } from "zod";
 import { post, get } from "./dataforseo-client.js";
 import { buildDomainIntersectionBody } from "./seo-contracts.js";
 import { gscPost } from "./gsc-client.js";
-import { ahrefsRequest, semrushRequest } from "./premium-seo-client.js";
 
 function formatResult(data: unknown): string {
   return JSON.stringify(data, null, 2);
@@ -168,30 +167,6 @@ export function registerSeoWorkflowTools(server: McpServer) {
     }
   );
 
-  server.tool(
-    "ahrefs_site_explorer",
-    "Prepared premium connector: call Ahrefs API v3 Site Explorer endpoints. Requires AHREFS_API_TOKEN.",
-    {
-      path: z.string().describe("Ahrefs v3 path, e.g. site-explorer/overview"),
-      params: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
-    },
-    async ({ path, params }) => {
-      const result = await ahrefsRequest(path, params);
-      return { content: [{ type: "text" as const, text: formatResult(result) }] };
-    }
-  );
-
-  server.tool(
-    "semrush_api_report",
-    "Prepared premium connector: call Semrush API reports. Requires SEMRUSH_API_KEY.",
-    {
-      params: z.record(z.string(), z.union([z.string(), z.number()])).describe("Semrush API params, e.g. { type: 'domain_organic', domain: 'example.com', database: 'co' }"),
-    },
-    async ({ params }) => {
-      const result = await semrushRequest(params);
-      return { content: [{ type: "text" as const, text: result }] };
-    }
-  );
 }
 
 function extractKeywords(raw: unknown): string[] {

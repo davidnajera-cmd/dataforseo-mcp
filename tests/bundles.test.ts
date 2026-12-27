@@ -31,11 +31,14 @@ test("exposes the audit engine to SEO and agent workflows", () => {
 test("keeps the Claude SEO bundle within a focused workflow", () => {
   assert.equal(isToolInBundle("http_headers_inspect", "seo"), true);
   assert.equal(isToolInBundle("seo_audit_start", "seo"), true);
+  assert.equal(isToolInBundle("backlog_create", "seo"), true);
   assert.equal(isToolInBundle("apify_google_search_multi_engine", "seo"), false);
 });
 
 test("uses a separate OAuth bundle for Claude without widening its tools", () => {
   assert.equal(isToolInBundle("http_headers_inspect", "claude"), true);
   assert.equal(isToolInBundle("seo_audit_start", "claude"), true);
+  assert.equal(isToolInBundle("seo_market_brief", "claude"), true);
+  assert.equal(isToolInBundle("backlog_create", "claude"), true);
   assert.equal(isToolInBundle("gsc_request_indexing", "claude"), false);
 });

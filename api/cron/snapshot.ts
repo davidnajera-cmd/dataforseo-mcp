@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { runSnapshot, defaultDailyTasks, defaultWeeklyTasks } from "../../src/snapshots/index.js";
+import { runSnapshot, defaultDailyTasks } from "../../src/snapshots/index.js";
 import { getRuntimeVariable, clearRuntimeVariableCache } from "../../src/runtime-config.js";
 import { clearGoogleAccessTokenCache } from "../../src/gsc-client.js";
 
@@ -29,10 +29,8 @@ export default async function handler(
       return;
     }
 
-    const isMonday = new Date().getUTCDay() === 1;
-    const tasks = isMonday ? defaultWeeklyTasks() : defaultDailyTasks();
-    const result = await runSnapshot(tasks);
-    send(res, 200, { ...result, scheduled: isMonday ? "weekly" : "daily" });
+    const result = await runSnapshot(defaultDailyTasks());
+    send(res, 200, { ...result, scheduled: "daily" });
   } catch (error) {
     send(res, 500, {
       error: "snapshot_failed",

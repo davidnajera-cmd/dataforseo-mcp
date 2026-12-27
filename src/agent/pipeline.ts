@@ -24,6 +24,7 @@ import { validateTaskSlugs, applySlugValidationToTasks } from "./slug-validator.
 type DeepSeekSummary = {
   domain: string;
   signals: unknown;
+  cost_usd: number;
 };
 
 function safeJson<T = unknown>(text: string): T | null {
@@ -42,7 +43,7 @@ async function deepseekSummarize(domain: string, payload: unknown): Promise<Deep
     { role: "user", content: userPrompt },
   ], { json_mode: true, max_tokens: 4096 });
   const parsed = safeJson(result.text);
-  return { domain, signals: parsed ?? { observations: [], _raw_text_truncated: result.text.slice(0, 1000) } };
+  return { domain, signals: parsed ?? { observations: [], _raw_text_truncated: result.text.slice(0, 1000) }, cost_usd: result.cost_usd };
 }
 
 export type AgentRunResult = {
@@ -185,19 +186,25 @@ export async function runAgent(): Promise<AgentRunResult> {
     stats.heuristic_skipped = heuristicUpsert.skipped;
 
     // 2. DeepSeek per site (parallel)
-    const deepResults = await Promise.all(
-      Object.entries(rawPerSite).map(async ([domain, payload]) => {
-        try {
-          const summary = await deepseekSummarize(domain, payload);
-          return summary;
-        } catch (error) {
-          errors.push({ stage: "deepseek", domain, error: error instanceof Error ? error.message : "unknown" });
-          return { domain, signals: { error: "deepseek_failed" } } as DeepSeekSummary;
-        }
-      })
-    );
-    stats.deepseek_summaries = deepResults.length;
-    const deepseekCost = await deepseekTotalCost(deepResults).catch(() => 0);
+    const deepResults: DeepSeekSummary[] = [];
+    let deepseekBalanceBlocked = false;
+    for (const [domain, payload] of Object.entries(rawPerSite)) {
+      if (deepseekBalanceBlocked) {
+        deepResults.push({ domain, signals: { error: "provider_balance_unavailable" }, cost_usd: 0 });
+        continue;
+      }
+      try {
+        deepResults.push(await deepseekSummarize(domain, payload));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "unknown";
+        errors.push({ stage: "deepseek", domain, error: message });
+        deepseekBalanceBlocked = /\b402\b|insufficient balance/i.test(message);
+        deepResults.push({ domain, signals: { error: "deepseek_failed" }, cost_usd: 0 });
+      }
+    }
+    stats.deepseek_summaries = deepResults.filter((item) => !((item.signals as { error?: string })?.error)).length;
+    stats.analysis_status = stats.deepseek_summaries === 0 ? "unavailable" : "partial_or_available";
+    const deepseekCost = deepResults.reduce((sum, item) => sum + item.cost_usd, 0);
     totalCost += deepseekCost;
     stats.deepseek_cost_usd = deepseekCost;
 
@@ -223,6 +230,7 @@ export async function runAgent(): Promise<AgentRunResult> {
       stats.opus_cost_usd = opusResult.cost_usd;
       stats.opus_input_tokens = opusResult.usage.input_tokens;
       stats.opus_output_tokens = opusResult.usage.output_tokens;
+      stats.analysis_status = "available";
       const parsed = safeJson<unknown[]>(opusResult.text);
       if (!Array.isArray(parsed)) throw new Error("Opus did not return a JSON array");
       proposedTasks = parsed
@@ -371,11 +379,4 @@ function buildRepoContextString(snapshot: RepoSnapshot | null): string | undefin
     }
   }
   return lines.join("\n");
-}
-
-async function deepseekTotalCost(_results: DeepSeekSummary[]): Promise<number> {
-  // The deepseek client returns cost per call, but we don't expose it via the wrapper above.
-  // Conservative estimate: 0.01 USD per site summary call.
-  // (We could refactor to surface per-call cost; for now this is a small fraction of Opus cost.)
-  return 0.01 * _results.length;
 }

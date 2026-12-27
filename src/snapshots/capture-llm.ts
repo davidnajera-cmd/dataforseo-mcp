@@ -1,7 +1,6 @@
 import { post } from "../dataforseo-client.js";
 import { getPersistenceSql, ensurePersistenceSchema } from "../persistence-store.js";
-
-const LOCATION_BY_COUNTRY: Record<string, number> = { co: 2170, mx: 2484 };
+import { loadConfiguredSiteContexts } from "../site-context-registry.js";
 
 type Mention = {
   ai_search_volume?: number;
@@ -20,7 +19,7 @@ async function fetchMentions(target: { domain?: string; keyword?: string }, plat
     limit: 1,
   }) as { tasks?: Array<{ status_code: number; result?: Array<{ items?: Mention[]; total_count?: number }> }> };
   const task = response.tasks?.[0];
-  if (!task || task.status_code !== 20000) return {};
+  if (!task || task.status_code !== 20000) throw new Error(`DataForSEO LLM mentions failed: ${task?.status_code ?? "missing_task"}`);
   const item = task.result?.[0]?.items?.[0] ?? {};
   return {
     ...item,
@@ -35,6 +34,7 @@ export async function captureLlmVisibility(snapshotDate: string): Promise<{ ok: 
 
   const domains = await sql`select distinct domain, country_code from seo_keyword_universe where active = true` as Array<{ domain: string; country_code: string }>;
   const keywords = await sql`select distinct keyword, country_code from seo_keyword_universe where active = true and is_core = true` as Array<{ keyword: string; country_code: string }>;
+  const locations = new Map((await loadConfiguredSiteContexts()).map((site) => [site.countryCode, site.locationCode]));
 
   let ok = 0;
   const errors: Array<{ target: string; error: string }> = [];
@@ -44,7 +44,9 @@ export async function captureLlmVisibility(snapshotDate: string): Promise<{ ok: 
   for (const { domain, country_code } of domains) {
     for (const platform of platforms) {
       try {
-        const data = await fetchMentions({ domain }, platform, LOCATION_BY_COUNTRY[country_code] ?? 2840);
+        const locationCode = locations.get(country_code);
+        if (!locationCode) throw new Error(`Country not configured: ${country_code}`);
+        const data = await fetchMentions({ domain }, platform, locationCode);
         await sql`
           insert into seo_llm_visibility (snapshot_date, target_type, target_value, platform, mentions_count, ai_search_volume, top_sources)
           values (${snapshotDate}, 'domain', ${domain}, ${platform}, ${data.mentions_count ?? null}, ${data.ai_search_volume ?? null}, ${data.top_sources ? JSON.stringify(data.top_sources) : null}::jsonb)
@@ -59,7 +61,9 @@ export async function captureLlmVisibility(snapshotDate: string): Promise<{ ok: 
   for (const { keyword, country_code } of keywords) {
     for (const platform of platforms) {
       try {
-        const data = await fetchMentions({ keyword }, platform, LOCATION_BY_COUNTRY[country_code] ?? 2840);
+        const locationCode = locations.get(country_code);
+        if (!locationCode) throw new Error(`Country not configured: ${country_code}`);
+        const data = await fetchMentions({ keyword }, platform, locationCode);
         await sql`
           insert into seo_llm_visibility (snapshot_date, target_type, target_value, platform, mentions_count, ai_search_volume, top_sources)
           values (${snapshotDate}, 'keyword', ${keyword}, ${platform}, ${data.mentions_count ?? null}, ${data.ai_search_volume ?? null}, ${data.top_sources ? JSON.stringify(data.top_sources) : null}::jsonb)

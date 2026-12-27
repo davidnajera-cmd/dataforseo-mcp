@@ -113,6 +113,8 @@ const BUNDLE_PATTERNS: Record<Exclude<BundleName, "full">, Array<RegExp | string
   // Compact technical SEO workflow. Claude loads tool schemas into context, so
   // its default connector must remain small enough to execute a request.
   seo: [
+    /^seo_market_brief$/,
+    /^backlog_(list|get|create|cleanup_preview)$/,
     /^seo_audit_start$/,
     /^seo_audit_scorecard$/,
     /^seo_consultant_review$/,
@@ -131,6 +133,8 @@ const BUNDLE_PATTERNS: Record<Exclude<BundleName, "full">, Array<RegExp | string
   ],
 
   claude: [
+    /^seo_market_brief$/,
+    /^backlog_(list|get|create|cleanup_preview)$/,
     /^seo_audit_start$/,
     /^seo_audit_scorecard$/,
     /^seo_consultant_review$/,
@@ -175,6 +179,7 @@ const BUNDLE_PATTERNS: Record<Exclude<BundleName, "full">, Array<RegExp | string
 
   // Agent operation: backlog, research briefs, agent runs, schemas, playbooks
   agent: [
+    /^seo_market_brief$/,
     /^seo_audit_scorecard$/,
     /^seo_consultant_review$/,
     /^backlog_/,

@@ -7,6 +7,13 @@ import { getRuntimeVariable } from "../runtime-config.js";
 
 export type SnapshotTask = "rankings_core" | "rankings_full" | "backlinks" | "llm" | "traffic" | "auto_expand" | "all";
 
+export function snapshotTaskErrors(results: Record<string, unknown>): Array<{ task: string; failed: number; errors: unknown[] }> {
+  return Object.entries(results).flatMap(([task, value]) => {
+    const result = value as { failed?: number; errors?: unknown[] } | null;
+    return result?.failed ? [{ task, failed: result.failed, errors: result.errors ?? [] }] : [];
+  });
+}
+
 function todayUtc(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -61,6 +68,7 @@ export async function runSnapshot(tasks: SnapshotTask[], snapshotDate?: string):
     }
   }
 
+  allErrors.push(...snapshotTaskErrors(results));
   const status: "ok" | "partial" | "failed" = allErrors.length === 0
     ? "ok"
     : Object.keys(results).length > 0 ? "partial" : "failed";

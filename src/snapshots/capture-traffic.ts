@@ -1,28 +1,20 @@
-import { gscPost } from "../gsc-client.js";
+import { gscGet, gscPost } from "../gsc-client.js";
 import { ga4Post } from "../ga4-client.js";
 import { GA4_CONVERSION_EVENT_NAMES, ga4AndExpression, ga4ExactStringExpression, ga4HostNameExpression, ga4InListExpression } from "../ga4-site-filters.js";
 import { getPersistenceSql, ensurePersistenceSchema } from "../persistence-store.js";
 import { getRuntimeVariable } from "../runtime-config.js";
-import { SITE_CONTEXT_VARIABLES } from "../site-context-registry.js";
+import { loadConfiguredSiteContexts } from "../site-context-registry.js";
+import { mapWithConcurrency } from "../async-pool.js";
 
 type SiteConfig = {
   domain: string;
-  gscProperty: string;
+  gscProperty: string | null;
   ga4PropertyId: string | null;
   countryCode: string;
 };
 
 async function loadSiteConfigs(): Promise<SiteConfig[]> {
-  const configs: SiteConfig[] = [];
-  for (const site of SITE_CONTEXT_VARIABLES) {
-    const domain = await getRuntimeVariable(site.domainVar);
-    const gscProperty = await getRuntimeVariable(site.siteVar);
-    const ga4PropertyId = (await getRuntimeVariable(site.ga4Var))
-      ?? (site.ga4FallbackVar ? await getRuntimeVariable(site.ga4FallbackVar) : null);
-    if (domain && gscProperty) configs.push({ domain, gscProperty, ga4PropertyId: ga4PropertyId ?? null, countryCode: site.countryCode });
-  }
-
-  return configs;
+  return (await loadConfiguredSiteContexts()).map(({ domain, gscProperty, ga4PropertyId, countryCode }) => ({ domain, gscProperty, ga4PropertyId, countryCode }));
 }
 
 function shiftDate(date: string, days: number): string {
@@ -32,6 +24,7 @@ function shiftDate(date: string, days: number): string {
 }
 
 async function fetchGscDay(site: SiteConfig, effective_date: string): Promise<{ effective_date: string; clicks: number; impressions: number; ctr: number; position: number } | null> {
+  if (!site.gscProperty) return null;
   const result = await gscPost(`/sites/${encodeURIComponent(site.gscProperty)}/searchAnalytics/query`, {
     startDate: effective_date,
     endDate: effective_date,
@@ -92,21 +85,33 @@ async function persistTrafficDate(
   let ok = 0;
   const errors: Array<{ domain: string; source: string; error: string }> = [];
 
-  for (const site of sites) {
-    try {
-      const gsc = await fetchGscDay(site, gscDate);
-      if (gsc) {
-        await sql`
-          insert into seo_traffic_daily (date, domain, source, clicks, impressions, ctr, position)
-          values (${gsc.effective_date}, ${site.domain}, 'gsc', ${gsc.clicks}, ${gsc.impressions}, ${gsc.ctr}, ${gsc.position})
-          on conflict (date, domain, source) do update set
-            clicks = excluded.clicks, impressions = excluded.impressions,
-            ctr = excluded.ctr, position = excluded.position, captured_at = now()
-        `;
-        ok++;
+  let verified: Set<string> | null = null;
+  try {
+    const accessible = await gscGet("/sites") as { siteEntry?: Array<{ siteUrl: string; permissionLevel: string }> };
+    verified = new Set((accessible.siteEntry ?? []).filter((site) => site.permissionLevel !== "siteUnverifiedUser").map((site) => site.siteUrl));
+  } catch (error) {
+    errors.push({ domain: "*", source: "gsc_access", error: error instanceof Error ? error.message : "unknown" });
+  }
+
+  await mapWithConcurrency(sites, 3, async (site) => {
+    if (site.gscProperty && verified && !verified.has(site.gscProperty)) {
+      errors.push({ domain: site.domain, source: "gsc", error: `No verified Search Console access for ${site.gscProperty}` });
+    } else if (site.gscProperty && verified) {
+      try {
+        const gsc = await fetchGscDay(site, gscDate);
+        if (gsc) {
+          await sql`
+            insert into seo_traffic_daily (date, domain, source, clicks, impressions, ctr, position)
+            values (${gsc.effective_date}, ${site.domain}, 'gsc', ${gsc.clicks}, ${gsc.impressions}, ${gsc.ctr}, ${gsc.position})
+            on conflict (date, domain, source) do update set
+              clicks = excluded.clicks, impressions = excluded.impressions,
+              ctr = excluded.ctr, position = excluded.position, captured_at = now()
+          `;
+          ok++;
+        }
+      } catch (error) {
+        errors.push({ domain: site.domain, source: "gsc", error: error instanceof Error ? error.message : "unknown" });
       }
-    } catch (error) {
-      errors.push({ domain: site.domain, source: "gsc", error: error instanceof Error ? error.message : "unknown" });
     }
 
     if (site.ga4PropertyId) {
@@ -126,7 +131,7 @@ async function persistTrafficDate(
         errors.push({ domain: site.domain, source: "ga4", error: error instanceof Error ? error.message : "unknown" });
       }
     }
-  }
+  });
 
   return { ok, failed: errors.length, errors };
 }
@@ -163,6 +168,7 @@ export async function autoExpandUniverseFromGsc(daysBack: number = 7, perDomainL
   let skipped = 0;
 
   for (const site of sites) {
+    if (!site.gscProperty) { skipped++; continue; }
     const countryCode = site.countryCode;
     const existing = await sql`select count(*)::int as c from seo_keyword_universe where domain = ${site.domain}` as Array<{ c: number }>;
     if ((existing[0]?.c ?? 0) >= perDomainLimit) continue;
