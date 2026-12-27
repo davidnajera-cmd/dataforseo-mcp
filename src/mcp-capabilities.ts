@@ -43,6 +43,14 @@ const OVERRIDES: Record<string, CapabilityOverride> = {
     operation: "read", capability: "mcp:read", approval_required: false,
     idempotent: true, freshness: "live", cost_tier: "included",
   },
+  seo_market_brief: {
+    operation: "read", capability: "history:read", approval_required: false,
+    idempotent: true, freshness: "historical", cost_tier: "included",
+  },
+  backlog_cleanup_preview: {
+    operation: "read", capability: "history:read", approval_required: false,
+    idempotent: true, freshness: "historical", cost_tier: "included",
+  },
   gsc_sitemaps_submit: {
     operation: "write", capability: "gsc:sitemap:write", approval_required: true,
     idempotent: true, freshness: "live", cost_tier: "included",
@@ -195,18 +203,18 @@ export function requiresMcpIdempotency(capability: McpToolCapability): boolean {
   return capability.operation !== "read" && !capability.idempotent;
 }
 
-export function listMcpCapabilities(filter: { operation?: McpOperation } = {}): McpToolCapability[] {
-  const names = [...KNOWN_READ_TOOLS, ...Object.keys(OVERRIDES)];
+export function listMcpCapabilities(filter: { operation?: McpOperation } = {}, registeredNames?: readonly string[]): McpToolCapability[] {
+  const names = registeredNames ?? [...KNOWN_READ_TOOLS, ...Object.keys(OVERRIDES)];
   return names
     .map(getMcpToolCapability)
     .filter((capability) => !filter.operation || capability.operation === filter.operation)
     .sort((a, b) => a.tool.localeCompare(b.tool));
 }
 
-export function searchMcpCapabilities(query: string): McpToolCapability[] {
+export function searchMcpCapabilities(query: string, registeredNames?: readonly string[]): McpToolCapability[] {
   const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  if (terms.length === 0) return listMcpCapabilities();
-  return listMcpCapabilities().filter((capability) => {
+  if (terms.length === 0) return listMcpCapabilities({}, registeredNames);
+  return listMcpCapabilities({}, registeredNames).filter((capability) => {
     const haystack = `${capability.tool} ${capability.operation} ${capability.capability}`.toLowerCase();
     return terms.every((term) => haystack.includes(term));
   });

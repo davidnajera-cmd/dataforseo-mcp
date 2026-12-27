@@ -169,6 +169,34 @@ export async function ensureBacklogSchema(): Promise<void> {
   await sql`alter table seo_backlog_tasks add column if not exists effort_size text`;
   await sql`alter table seo_backlog_tasks add column if not exists root_cause text`;
   await sql`alter table seo_backlog_tasks add column if not exists cluster_id text`;
+  await sql`alter table seo_backlog_tasks add column if not exists assigned_at timestamptz`;
+  await sql`
+    create or replace function seo_guard_leydis_assignment() returns trigger as $$
+    declare today_bogota date := (now() at time zone 'America/Bogota')::date;
+    begin
+      if tg_op = 'UPDATE' and new.owner is not distinct from old.owner then return new; end if;
+      if new.owner is null then return new; end if;
+      new.assigned_at := now();
+      if lower(new.owner) not in ('leydisherrera@dnamusic.edu.co', 'leydis herrera') then return new; end if;
+      perform pg_advisory_xact_lock(9272026);
+      if (select count(*) from seo_backlog_tasks where lower(owner) in ('leydisherrera@dnamusic.edu.co', 'leydis herrera') and (assigned_at at time zone 'America/Bogota')::date = today_bogota) >= 3 then
+        raise exception 'leydis_daily_assignment_limit';
+      end if;
+      if (select count(*) from seo_backlog_tasks where lower(owner) in ('leydisherrera@dnamusic.edu.co', 'leydis herrera') and status in ('pendiente', 'en_progreso', 'blocked') and due_date < today_bogota) >= 3 then
+        raise exception 'leydis_overdue_assignment_hold';
+      end if;
+      return new;
+    end;
+    $$ language plpgsql
+  `;
+  await sql`
+    do $$ begin
+      if not exists (select 1 from pg_trigger where tgname = 'seo_guard_leydis_assignment_trigger') then
+        create trigger seo_guard_leydis_assignment_trigger before insert or update of owner on seo_backlog_tasks
+        for each row execute function seo_guard_leydis_assignment();
+      end if;
+    end $$
+  `;
   await sql`create index if not exists seo_backlog_cluster on seo_backlog_tasks (cluster_id) where cluster_id is not null`;
   await sql`create index if not exists seo_backlog_root_cause on seo_backlog_tasks (root_cause) where root_cause is not null`;
   await sql`create index if not exists seo_backlog_slack on seo_backlog_tasks (slack_list_item_id) where slack_list_item_id is not null`;
@@ -246,7 +274,7 @@ export type ProposedTask = {
 // Cheap word-overlap similarity used to detect semantic duplicates between
 // heuristic-generated and Opus-generated tasks. Tokenizes lowercase and
 // counts common token ratio over the union (Jaccard).
-function titleSimilarity(a: string, b: string): number {
+export function titleSimilarity(a: string, b: string): number {
   const tok = (s: string) => new Set(
     s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
       .replace(/[^\w\s]/g, " ").split(/\s+/).filter((t) => t.length > 2)
@@ -303,11 +331,12 @@ function derivePhase(category: BacklogCategory, declared?: BacklogPhase | null):
   return PHASE_BY_CATEGORY[category] ?? "neutral";
 }
 
-export async function upsertProposedTasks(tasks: ProposedTask[], options: { maxNewInserts?: number } = {}): Promise<{ inserted: number; updated: number; skipped: number; capped: number }> {
+export async function upsertProposedTasks(tasks: ProposedTask[], options: { maxNewInserts?: number } = {}): Promise<{ inserted: number; updated: number; skipped: number; capped: number; ids: number[] }> {
   const sql = getSql();
   if (!sql) throw new Error("DATABASE_URL not configured");
   await ensureBacklogSchema();
   let inserted = 0, updated = 0, skipped = 0, capped = 0;
+  const ids: number[] = [];
 
   // Resolve blocked_by_signature_keys → integer task IDs by looking up
   // existing rows with matching signatures (could be from same batch or earlier).
@@ -340,19 +369,19 @@ export async function upsertProposedTasks(tasks: ProposedTask[], options: { maxN
     // Semantic dedup: also look for a recent open task with same domain + category
     // and >= 75% title overlap. Treat as the same task and update it instead of
     // inserting a duplicate.
-    let existing: Array<{ id: number; status: string }> = await sql`
-      select id, status from seo_backlog_tasks where task_signature = ${signature} limit 1
-    ` as Array<{ id: number; status: string }>;
+    let existing: Array<{ id: number; status: string; source_type: string }> = await sql`
+      select id, status, source_type from seo_backlog_tasks where task_signature = ${signature} limit 1
+    ` as Array<{ id: number; status: string; source_type: string }>;
     if (existing.length === 0) {
       const candidates = await sql`
-        select id, status, title from seo_backlog_tasks
+        select id, status, title, source_type from seo_backlog_tasks
         where domain = ${task.domain} and category = ${task.category}
           and status in ('pendiente','en_progreso','blocked')
-        order by proposed_at desc limit 25
-      ` as Array<{ id: number; status: string; title: string }>;
+        order by proposed_at desc limit 1000
+      ` as Array<{ id: number; status: string; title: string; source_type: string }>;
       const matchedSemantic = candidates.find((c) => titleSimilarity(c.title, task.title) >= 0.75);
       if (matchedSemantic) {
-        existing = [{ id: matchedSemantic.id, status: matchedSemantic.status }];
+        existing = [{ id: matchedSemantic.id, status: matchedSemantic.status, source_type: matchedSemantic.source_type }];
       }
     }
     if (existing.length === 0) {
@@ -361,7 +390,7 @@ export async function upsertProposedTasks(tasks: ProposedTask[], options: { maxN
         capped++;
         continue;
       }
-      await sql`
+      const created = await sql`
         insert into seo_backlog_tasks
           (task_signature, title, description, domain, category, priority, impact_expected, impact_conversion,
            rationale, data_sources, status, proposed_by, source_type,
@@ -376,8 +405,9 @@ export async function upsertProposedTasks(tasks: ProposedTask[], options: { maxN
            ${impact}, ${difficulty}, ${confidence}, ${opportunity}, ${task.assignee_suggested ?? null},
            ${task.programa_relacionado ?? null}, ${task.materia_relacionada ?? null}, ${task.sede_relacionada ?? null},
            ${task.modalidad_jornada ?? null}, ${task.intencion ?? null},
-           ${task.action_type ?? null}, ${task.risk_level ?? null}, ${task.requires_human_review ?? false})
-      `;
+           ${task.action_type ?? null}, ${task.risk_level ?? null}, ${task.requires_human_review ?? false}) returning id
+      ` as Array<{ id: number }>;
+      ids.push(created[0].id);
       // Set the new business + operational columns separately to keep the main
       // insert backwards-compatible if any of them are missing in the row.
       await sql`
@@ -404,10 +434,12 @@ export async function upsertProposedTasks(tasks: ProposedTask[], options: { maxN
       continue;
     }
     const row = existing[0];
+    ids.push(row.id);
     if (row.status === "ejecutada" || row.status === "descartada") {
       skipped++;
       continue;
     }
+    if (row.source_type === "manual" && sourceType !== "manual") { skipped++; continue; }
     await sql`
       update seo_backlog_tasks
       set title = ${task.title},
@@ -452,7 +484,7 @@ export async function upsertProposedTasks(tasks: ProposedTask[], options: { maxN
     `;
     updated++;
   }
-  return { inserted, updated, skipped, capped };
+  return { inserted, updated, skipped, capped, ids };
 }
 
 export type BacklogFilters = {
@@ -495,6 +527,26 @@ export async function listBacklog(filters: BacklogFilters = {}): Promise<Backlog
     order by ${sortClause}
     limit ${filters.limit ?? 200}
   ` as BacklogTask[];
+}
+
+export async function previewBacklogCleanup(limit: number = 100) {
+  const open = await listBacklog({ status: "pendiente", limit: 1000 });
+  const parent = open.map((_, index) => index);
+  const root = (index: number): number => { while (parent[index] !== index) index = parent[index]; return index; };
+  for (let i = 0; i < open.length; i++) {
+    for (let j = i + 1; j < open.length; j++) {
+      const a = open[i], b = open[j];
+      if (a.domain !== b.domain || a.category !== b.category) continue;
+      if (titleSimilarity(a.title, b.title) >= 0.75) parent[root(j)] = root(i);
+    }
+  }
+  const grouped = new Map<number, BacklogTask[]>();
+  open.forEach((task, index) => grouped.set(root(index), [...(grouped.get(root(index)) ?? []), task]));
+  const groups = [...grouped.values()].filter((tasks) => tasks.length > 1).map((tasks) => {
+    const [keep, ...duplicates] = tasks.sort((a, b) => Number(Boolean(b.owner || b.acceptance_criteria)) - Number(Boolean(a.owner || a.acceptance_criteria)) || Number(a.id) - Number(b.id));
+    return { keep_id: Number(keep.id), duplicate_ids: duplicates.map((task) => Number(task.id)), domain: keep.domain, titles: tasks.map((task) => ({ id: Number(task.id), title: task.title })) };
+  });
+  return { total_open: open.length, no_owner: open.filter((task) => !task.owner).length, candidate_groups: groups.length, possible_duplicates: groups.reduce((sum, group) => sum + group.duplicate_ids.length, 0), groups: groups.slice(0, limit), applied: false };
 }
 
 export async function getBacklogTask(id: number): Promise<BacklogTask | null> {

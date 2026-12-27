@@ -15,13 +15,13 @@ function formatResult(data: unknown): string {
 const operationSchema = z.enum(["read", "write", "paid_dispatch", "workflow_run"]);
 
 /** Safe discovery tools for agents before they invoke provider operations. */
-export function registerCapabilityTools(server: McpServer, actorKeyId?: number) {
+export function registerCapabilityTools(server: McpServer, actorKeyId?: number, registeredNames?: () => string[]) {
   server.tool(
     "mcp_capabilities_list",
     "List the MCP tools with their operation type, required capability scope, approval requirement, freshness, idempotency, and cost tier. Use before designing a workflow.",
     { operation: operationSchema.optional() },
     async ({ operation }) => ({
-      content: [{ type: "text" as const, text: formatResult({ capabilities: listMcpCapabilities({ operation: operation as McpOperation | undefined }) }) }],
+      content: [{ type: "text" as const, text: formatResult({ capabilities: listMcpCapabilities({ operation: operation as McpOperation | undefined }, registeredNames?.()) }) }],
     })
   );
 
@@ -30,7 +30,7 @@ export function registerCapabilityTools(server: McpServer, actorKeyId?: number) 
     "Search MCP capabilities by tool name, provider, operation, or required scope. This is read-only and does not call a provider.",
     { query: z.string().min(1).max(120) },
     async ({ query }) => ({
-      content: [{ type: "text" as const, text: formatResult({ capabilities: searchMcpCapabilities(query) }) }],
+      content: [{ type: "text" as const, text: formatResult({ capabilities: searchMcpCapabilities(query, registeredNames?.()) }) }],
     })
   );
 

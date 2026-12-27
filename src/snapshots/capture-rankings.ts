@@ -1,8 +1,7 @@
 import { post } from "../dataforseo-client.js";
 import { getPersistenceSql, ensurePersistenceSchema, KeywordUniverseRow } from "../persistence-store.js";
 import { mapWithConcurrency } from "../async-pool.js";
-
-const LOCATION_BY_COUNTRY: Record<string, number> = { co: 2170, mx: 2484 };
+import { loadConfiguredSiteContexts } from "../site-context-registry.js";
 
 type RankingResult = {
   keyword_id: number;
@@ -45,12 +44,11 @@ export function rankingItemMatchesDomain(item: Record<string, unknown>, domain: 
   return false;
 }
 
-async function fetchRanking(keyword: string, domain: string, countryCode: string): Promise<Omit<RankingResult, "keyword_id" | "keyword" | "domain">> {
-  const locationCode = LOCATION_BY_COUNTRY[countryCode] ?? 2840;
+async function fetchRanking(keyword: string, domain: string, locationCode: number): Promise<Omit<RankingResult, "keyword_id" | "keyword" | "domain">> {
   const response = await post("/serp/google/organic/live/advanced", {
     keyword,
     location_code: locationCode,
-    language_code: countryCode === "mx" ? "es" : "es",
+    language_code: "es",
     depth: 100,
     device: "desktop",
   }) as { tasks?: Array<{ result?: Array<{ items?: unknown[]; keyword_data?: { keyword_info?: { search_volume?: number } } }> }> };
@@ -95,10 +93,13 @@ export async function captureRankings(scope: "core" | "non_core" | "all", snapsh
 
   const rows: RankingResult[] = [];
   const errors: Array<{ keyword: string; error: string }> = [];
+  const locations = new Map((await loadConfiguredSiteContexts()).map((site) => [site.domain, site.locationCode]));
 
   await mapWithConcurrency(universe, 3, async (kw) => {
     try {
-      const ranking = await fetchRanking(kw.keyword, kw.domain, kw.country_code);
+      const locationCode = locations.get(kw.domain);
+      if (!locationCode) throw new Error(`Site not configured: ${kw.domain}`);
+      const ranking = await fetchRanking(kw.keyword, kw.domain, locationCode);
       const row: RankingResult = { keyword_id: kw.id, keyword: kw.keyword, domain: kw.domain, ...ranking };
       rows.push(row);
       await sql`

@@ -170,3 +170,8 @@ test("searches capabilities for agent tool discovery", () => {
   const results = searchMcpCapabilities("sitemap write");
   assert.deepEqual(results.map((tool) => tool.tool), ["gsc_sitemaps_delete", "gsc_sitemaps_submit"]);
 });
+
+test("catalog can describe the actual registered tools instead of a stale manual list", () => {
+  const tools = listMcpCapabilities({}, ["gsc_sites_list", "pagespeed_analyze_url", "backlog_list"]);
+  assert.deepEqual(tools.map((tool) => tool.tool), ["backlog_list", "gsc_sites_list", "pagespeed_analyze_url"]);
+});

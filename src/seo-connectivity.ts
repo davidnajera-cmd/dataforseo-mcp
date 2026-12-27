@@ -18,8 +18,6 @@ export async function runSeoConnectivityChecks(): Promise<ConnectivityCheck[]> {
     checkPageSpeed(),
     checkGscInspection(),
     checkDataForSeo(),
-    checkPreparedConnector("Ahrefs", "AHREFS_API_TOKEN"),
-    checkPreparedConnector("Semrush", "SEMRUSH_API_KEY"),
   ]);
   return checks;
 }
@@ -114,12 +112,6 @@ async function checkDataForSeo(): Promise<ConnectivityCheck> {
   } catch (error) {
     return { name: "DataForSEO", status: "error", message: message(error) };
   }
-}
-
-async function checkPreparedConnector(name: string, envName: string): Promise<ConnectivityCheck> {
-  return await getRuntimeVariable(envName)
-    ? { name, status: "ok", message: `${envName} is configured. Connector tools are ready.` }
-    : { name, status: "missing_config", message: `Set ${envName} to enable this premium connector.` };
 }
 
 function pick(value: unknown, keys: string[]) {

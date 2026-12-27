@@ -3,7 +3,7 @@ import { gscPost } from "../gsc-client.js";
 import { ga4Post } from "../ga4-client.js";
 import { GA4_CONVERSION_EVENT_NAMES, GA4_CLEAN_KEY_EVENTS_TIMESTAMP, ga4AndExpression, ga4ExactStringExpression, ga4HostNameExpression, ga4InListExpression } from "../ga4-site-filters.js";
 import { getRuntimeVariable } from "../runtime-config.js";
-import { SITE_CONTEXT_VARIABLES } from "../site-context-registry.js";
+import { loadConfiguredSiteContexts } from "../site-context-registry.js";
 import { getLatestBacklinks, getBacklinksTrend, getLatestDomainRankings, getLatestLlmVisibility, getTrafficTrend } from "../persistence-store.js";
 
 export type SiteContext = {
@@ -15,22 +15,7 @@ export type SiteContext = {
 };
 
 export async function loadSiteContexts(): Promise<SiteContext[]> {
-  const out: SiteContext[] = [];
-  for (const site of SITE_CONTEXT_VARIABLES) {
-    const domain = await getRuntimeVariable(site.domainVar);
-    const gscProperty = await getRuntimeVariable(site.siteVar);
-    const ga4PropertyId = (await getRuntimeVariable(site.ga4Var))
-      ?? (site.ga4FallbackVar ? await getRuntimeVariable(site.ga4FallbackVar) : null);
-    if (domain) out.push({
-      domain,
-      gscProperty: gscProperty ?? null,
-      ga4PropertyId: ga4PropertyId ?? null,
-      countryCode: site.countryCode,
-      locationCode: Number(await getRuntimeVariable(site.locationVar) ?? site.defaultLocationCode),
-    });
-  }
-
-  return out;
+  return loadConfiguredSiteContexts();
 }
 
 export type GscOpportunity = { query: string; page: string; clicks: number; impressions: number; ctr: number; position: number; opportunity_score: number };

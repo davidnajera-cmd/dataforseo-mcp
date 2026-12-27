@@ -11,6 +11,11 @@ export type RuntimeVariableSpec = {
 };
 
 export const RUNTIME_VARIABLE_SPECS: RuntimeVariableSpec[] = [
+  { name: "SEO_EXTRA_SITES_JSON", group: "SEO Agent", label: "Sitios adicionales", description: "JSON de sitios adicionales con domain, countryCode, locationCode, gscProperty y ga4PropertyId.", sensitive: false, requiredFor: "Nuevos mercados sin desarrollo" },
+  { name: "DNA_DOMAIN_AR_NEW", group: "DNA Music", label: "Dominio Argentina nuevo", description: "dnamusicargentina.com", sensitive: false, requiredFor: "SEO Argentina" },
+  { name: "DNA_SITE_AR_NEW", group: "DNA Music", label: "GSC Argentina nuevo", description: "Propiedad GSC de dnamusicargentina.com.", sensitive: false, requiredFor: "SEO Argentina" },
+  { name: "DNA_LOCATION_AR_NEW", group: "DNA Music", label: "Ubicacion Argentina nuevo", description: "Codigo DataForSEO para Argentina.", sensitive: false, requiredFor: "SEO Argentina" },
+  { name: "GA4_PROPERTY_ID_AR_NEW", group: "GA4", label: "GA4 Argentina nuevo", description: "Propiedad GA4 de dnamusicargentina.com.", sensitive: false, requiredFor: "SEO Argentina" },
   { name: "DATAFORSEO_LOGIN", group: "DataForSEO", label: "Login", description: "Usuario de DataForSEO API.", sensitive: true, requiredFor: "Keywords, backlinks, SERP, competencia" },
   { name: "DATAFORSEO_PASSWORD", group: "DataForSEO", label: "Password", description: "Password/API password de DataForSEO.", sensitive: true, requiredFor: "Keywords, backlinks, SERP, competencia" },
   { name: "SERPAPI_API_KEY", group: "SerpAPI", label: "API key", description: "Llave de SerpAPI para motores adicionales.", sensitive: true, requiredFor: "SERP externos" },
