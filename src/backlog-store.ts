@@ -286,6 +286,27 @@ export function titleSimilarity(a: string, b: string): number {
   return intersect / new Set([...A, ...B]).size;
 }
 
+export function sameBacklogIssue(a: Pick<BacklogTask, "domain" | "title">, b: Pick<BacklogTask, "domain" | "title">): boolean {
+  if (a.domain !== b.domain) return false;
+  const key = (title: string) => {
+    const text = title.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    if (/q10|portal.estudiantes/.test(text)) return "q10";
+    if (/sitemap/.test(text)) return "sitemap";
+    if (/ga4|analytics/.test(text)) return "analytics";
+    if (/redirect|redir|301.*cadena/.test(text)) return "redirects";
+    if (/outreach|link.building/.test(text)) return "outreach";
+    if (/disavow/.test(text)) return "disavow";
+    if (/backlinks?.*(spam|toxic|sospech)/.test(text)) return "backlink-spam-audit";
+    if (/backlinks?.*(rotos|broken)|broken backlinks?/.test(text)) return "backlink-broken";
+    if (/schema.*course|course.*schema/.test(text)) return "course-schema";
+    if (/programa.*sede|sede.*programa/.test(text)) return "program-sede";
+    if (/materias|beat making/.test(text)) return "materias";
+    return null;
+  };
+  const issue = key(a.title);
+  return Boolean(issue && issue === key(b.title)) || titleSimilarity(a.title, b.title) >= 0.75;
+}
+
 function clampScore(v: unknown): number | null {
   const n = typeof v === "number" ? v : Number(v);
   if (!Number.isFinite(n)) return null;
@@ -536,14 +557,13 @@ export async function previewBacklogCleanup(limit: number = 100) {
   for (let i = 0; i < open.length; i++) {
     for (let j = i + 1; j < open.length; j++) {
       const a = open[i], b = open[j];
-      if (a.domain !== b.domain || a.category !== b.category) continue;
-      if (titleSimilarity(a.title, b.title) >= 0.75) parent[root(j)] = root(i);
+      if (sameBacklogIssue(a, b)) parent[root(j)] = root(i);
     }
   }
   const grouped = new Map<number, BacklogTask[]>();
   open.forEach((task, index) => grouped.set(root(index), [...(grouped.get(root(index)) ?? []), task]));
   const groups = [...grouped.values()].filter((tasks) => tasks.length > 1).map((tasks) => {
-    const [keep, ...duplicates] = tasks.sort((a, b) => Number(Boolean(b.owner || b.acceptance_criteria)) - Number(Boolean(a.owner || a.acceptance_criteria)) || Number(a.id) - Number(b.id));
+    const [keep, ...duplicates] = tasks.sort((a, b) => Number(Boolean(b.owner || b.acceptance_criteria)) - Number(Boolean(a.owner || a.acceptance_criteria)) || Number(/^(auditar|diagnosticar|verificar)/i.test(b.title)) - Number(/^(auditar|diagnosticar|verificar)/i.test(a.title)) || Number(a.id) - Number(b.id));
     return { keep_id: Number(keep.id), duplicate_ids: duplicates.map((task) => Number(task.id)), domain: keep.domain, titles: tasks.map((task) => ({ id: Number(task.id), title: task.title })) };
   });
   return { total_open: open.length, no_owner: open.filter((task) => !task.owner).length, candidate_groups: groups.length, possible_duplicates: groups.reduce((sum, group) => sum + group.duplicate_ids.length, 0), groups: groups.slice(0, limit), applied: false };
