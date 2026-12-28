@@ -137,6 +137,21 @@ export async function ensurePersistenceSchema(): Promise<void> {
   await sql`create index if not exists mcp_execution_runs_actor_started on mcp_execution_runs (actor_key_id, started_at desc)`;
   await sql`create index if not exists mcp_execution_runs_tool_started on mcp_execution_runs (tool_name, started_at desc)`;
   await sql`create unique index if not exists mcp_execution_runs_idempotency on mcp_execution_runs (actor_key_id, tool_name, idempotency_key_hash) where idempotency_key_hash is not null`;
+  await sql`alter table mcp_execution_runs add column if not exists approval_id uuid`;
+  await sql`
+    create table if not exists mcp_action_approvals (
+      id uuid primary key,
+      actor_key_id bigint not null,
+      tool_name text not null,
+      request_fingerprint text not null,
+      approved_by text not null,
+      reason text not null,
+      created_at timestamptz not null default now(),
+      expires_at timestamptz not null,
+      consumed_at timestamptz
+    )
+  `;
+  await sql`create index if not exists mcp_action_approvals_available on mcp_action_approvals (actor_key_id, tool_name, request_fingerprint, expires_at) where consumed_at is null`;
 
   await sql`
     create table if not exists mcp_video_evidence (
@@ -184,13 +199,13 @@ export type McpExecutionStartResult =
   | { created: true }
   | { created: false; trace_id: string; status: string; same_request: boolean };
 
-export async function startMcpExecutionRun(input: { trace_id: string; actor_key_id: number | null; tool_name: string; operation: string; args: unknown; idempotency_key_hash?: string; request_fingerprint?: string }): Promise<McpExecutionStartResult> {
+export async function startMcpExecutionRun(input: { trace_id: string; actor_key_id: number | null; tool_name: string; operation: string; args: unknown; idempotency_key_hash?: string; request_fingerprint?: string; approval_id?: string }): Promise<McpExecutionStartResult> {
   const sql = getPersistenceSql();
   if (!sql) return { created: true };
   await ensurePersistenceSchema();
   const inserted = await sql`
-    insert into mcp_execution_runs (trace_id, actor_key_id, tool_name, idempotency_key_hash, request_fingerprint, operation, status, args)
-    values (${input.trace_id}, ${input.actor_key_id}, ${input.tool_name}, ${input.idempotency_key_hash ?? null}, ${input.request_fingerprint ?? null}, ${input.operation}, 'running', ${JSON.stringify(input.args)}::jsonb)
+    insert into mcp_execution_runs (trace_id, actor_key_id, tool_name, idempotency_key_hash, request_fingerprint, operation, status, args, approval_id)
+    values (${input.trace_id}, ${input.actor_key_id}, ${input.tool_name}, ${input.idempotency_key_hash ?? null}, ${input.request_fingerprint ?? null}, ${input.operation}, 'running', ${JSON.stringify(input.args)}::jsonb, ${input.approval_id ?? null}::uuid)
     on conflict (actor_key_id, tool_name, idempotency_key_hash) where idempotency_key_hash is not null do nothing
     returning trace_id
   ` as Array<{ trace_id: string }>;

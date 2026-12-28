@@ -2,9 +2,10 @@ import { createServer } from "../src/server.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { MCP_API_KEY_REQUESTS_PER_MINUTE, consumeMcpApiKeyQuota, validateApiKey, validateMcpAccessToken } from "../src/api-key-auth.js";
 import { isValidBundle, type BundleName } from "../src/bundles.js";
-import { isMutatingMcpTool, requestedMcpToolName } from "../src/mcp-permissions.js";
+import { requestedMcpToolName } from "../src/mcp-permissions.js";
 import { authorizeMcpToolCall, getMcpToolCapability, requiresMcpIdempotency } from "../src/mcp-capabilities.js";
-import { executionRequestFingerprint, executionTraceFinalState, idempotencyKeyFingerprint, normalizeIdempotencyKey, normalizeTraceActorKeyId, redactExecutionArguments, serverGeneratedIdempotencyKey } from "../src/mcp-execution-trace.js";
+import { approvalRequestFingerprint, executionTraceFinalState, idempotencyKeyFingerprint, normalizeIdempotencyKey, normalizeTraceActorKeyId, redactExecutionArguments, serverGeneratedIdempotencyKey } from "../src/mcp-execution-trace.js";
+import { consumeMcpApproval } from "../src/mcp-approval-store.js";
 import { finishMcpExecutionRun, startMcpExecutionRun } from "../src/persistence-store.js";
 import { findOutOfScopeOwnedHosts } from "../src/mcp-domain-scope.js";
 import { randomUUID } from "node:crypto";
@@ -119,6 +120,7 @@ export default async function handler(
       return;
     }
     const capability = toolName ? getMcpToolCapability(toolName) : undefined;
+    const requestArgs = body && typeof body === "object" ? (body as { params?: { arguments?: unknown } }).params?.arguments ?? {} : {};
     const outOfScopeHosts = toolName && v.domain_scope
       ? findOutOfScopeOwnedHosts(toolName, body, v.domain_scope)
       : [];
@@ -127,10 +129,32 @@ export default async function handler(
       res.end(JSON.stringify({ error: "forbidden", reason: "domain_not_in_key_scope", domains: outOfScopeHosts }));
       return;
     }
-    if (capability?.approval_required) {
+    const permission = toolName ? authorizeMcpToolCall(toolName, v.capability_scopes ?? [], v.capability_scopes === null && v.allow_mutations) : { allowed: true } as const;
+    if (!permission.allowed) {
       res.writeHead(403, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "approval_required", tool: toolName, hint: "This action needs an exact, single-use server approval before it can run." }));
+      res.end(JSON.stringify({ error: "forbidden", reason: permission.reason, tool: toolName, required_capability: permission.required_capability }));
       return;
+    }
+    const quota = apiKey ? await consumeMcpApiKeyQuota(apiKey) : { allowed: true, requestCount: 1 };
+    if (!quota.allowed || isMcpRateLimitExceeded(quota.requestCount)) {
+      res.writeHead(429, { "Content-Type": "application/json", "Retry-After": "60" });
+      res.end(JSON.stringify({ error: "rate_limited", retry_after_seconds: 60 }));
+      return;
+    }
+    let approvalId: string | null = null;
+    if (capability?.approval_required) {
+      try {
+        approvalId = actorKeyId ? await consumeMcpApproval(actorKeyId, toolName!, requestArgs) : null;
+      } catch {
+        res.writeHead(503, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "approval_store_unavailable" }));
+        return;
+      }
+      if (!approvalId) {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "approval_required", tool: toolName, hint: "This action needs an exact, single-use server approval before it can run." }));
+        return;
+      }
     }
     if (capability && requiresMcpIdempotency(capability) && !idempotencyKey) {
       if (!actorKeyId) {
@@ -138,7 +162,7 @@ export default async function handler(
         res.end(JSON.stringify({ error: "idempotency_key_required", tool: toolName, hint: "Set x-mcp-idempotency-key before invoking this non-idempotent operation." }));
         return;
       }
-      idempotencyKey = serverGeneratedIdempotencyKey(actorKeyId, toolName!, body);
+      idempotencyKey = serverGeneratedIdempotencyKey(actorKeyId, toolName!, { requestArgs, approvalId });
     }
     const trace = toolName ? (() => {
       const traceId = randomUUID();
@@ -152,7 +176,8 @@ export default async function handler(
           operation: capability!.operation,
           args: redactExecutionArguments(body),
           idempotency_key_hash: idempotencyKey ? idempotencyKeyFingerprint(idempotencyKey) : undefined,
-          request_fingerprint: idempotencyKey ? executionRequestFingerprint(body) : undefined,
+          request_fingerprint: idempotencyKey ? approvalRequestFingerprint(toolName, requestArgs) : undefined,
+          approval_id: approvalId ?? undefined,
         }),
       };
     })() : undefined;
@@ -181,31 +206,6 @@ export default async function handler(
       if (!trace || !traceCreated) return;
       await finishMcpExecutionRun({ trace_id: trace.traceId, ...executionTraceFinalState(res.statusCode) }).catch(() => undefined);
     };
-    const scopedAuthorization = toolName && v.capability_scopes !== null
-      ? authorizeMcpToolCall(toolName, v.capability_scopes, false)
-      : null;
-    if (scopedAuthorization && !scopedAuthorization.allowed) {
-      res.writeHead(403, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "forbidden", reason: scopedAuthorization.reason, tool: toolName, required_capability: scopedAuthorization.required_capability }));
-      await completeTrace?.();
-      return;
-    }
-    if (!scopedAuthorization && isMutatingMcpTool(toolName) && !v.allow_mutations) {
-      res.writeHead(403, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "forbidden", reason: "mutation_permission_required", tool: toolName }));
-      await completeTrace?.();
-      return;
-    }
-    const quota = apiKey ? await consumeMcpApiKeyQuota(apiKey) : { allowed: true, requestCount: 1 };
-    if (!quota.allowed || isMcpRateLimitExceeded(quota.requestCount)) {
-      res.writeHead(429, {
-        "Content-Type": "application/json",
-        "Retry-After": "60",
-      });
-      res.end(JSON.stringify({ error: "rate_limited", retry_after_seconds: 60 }));
-      await completeTrace?.();
-      return;
-    }
   }
 
   const server = createServer({ bundle, actorKeyId });
