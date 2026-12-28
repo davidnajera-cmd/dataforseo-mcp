@@ -13,29 +13,30 @@ import { classifyQ10 } from "./q10-classifier.js";
 
 export type CollectorPayload = {
   domain: string;
-  country: "co" | "mx";
+  country: string;
+  source_status?: Record<string, { status: "data" | "no_data" | "failed" | "absent"; reason?: string }>;
   uses_dna_catalog: boolean;
   gsc_opportunities: Array<{
     query: string; page: string; clicks: number; impressions: number;
     ctr: number; position: number; opportunity_score: number;
     mapping?: ReturnType<typeof mapQueryToProgram>;
-  }>;
+  }> | null;
   gsc_movers_60d: {
     gainers: Array<{ query: string; clicks_current: number; clicks_prior: number; delta: number; mapping?: ReturnType<typeof mapQueryToProgram> }>;
     losers: Array<{ query: string; clicks_current: number; clicks_prior: number; delta: number; mapping?: ReturnType<typeof mapQueryToProgram> }>;
-  };
+  } | null;
   backlinks: { total_backlinks?: number | null; referring_domains?: number | null; spam_score?: number | null; broken_backlinks?: number | null } | null;
   backlinks_anchors: Array<{ anchor: string; backlinks: number; spam_score?: number }> | null;
   rankings_snapshot: { top3?: number; top10?: number; total_tracked?: number } | null;
-  llm_visibility: Array<{ platform: string; mentions_count: number | null }>;
-  traffic_trend_28d: { gsc: Array<{ date: string; clicks: number | null; impressions: number | null }>; ga4: Array<{ date: string; sessions: number | null }> };
+  llm_visibility: Array<{ platform: string; mentions_count: number | null }> | null;
+  traffic_trend_28d: { gsc: Array<{ date: string; clicks: number | null; impressions: number | null }>; ga4: Array<{ date: string; sessions: number | null }> } | null;
   sitemaps: unknown;
   ga4_conversions?: {
     configured: boolean;
     total_events_28d: number;
     total_seo_conversions_28d: number;
     events: Array<{ name: string; count: number; is_seo_conversion_proxy: boolean }>;
-    by_landing_page: Array<{ landing_page: string; sessions: number; conversions: number }>;
+    by_landing_page: Array<{ landing_page: string; sessions: number; conversions: number }> | null;
   };
 };
 
@@ -269,7 +270,9 @@ export function generateHeuristicTasks(payload: CollectorPayload): ProposedTask[
     && (payload.gsc_movers_60d?.losers?.length ?? 0) === 0;
   const hasNoTraffic = (payload.traffic_trend_28d?.gsc?.length ?? 0) === 0
     && (payload.traffic_trend_28d?.ga4?.length ?? 0) === 0;
-  if (hasNoGsc && hasNoTraffic) {
+  if (hasNoGsc && hasNoTraffic && payload.source_status?.gsc_opportunities?.status === "no_data"
+    && payload.source_status?.gsc_movers_60d?.status === "no_data"
+    && payload.source_status?.traffic_trend_28d?.status === "no_data") {
     tasks.push({
       signature_key: `heuristic::setup_indexing::${domain}`,
       title: `Setup base de medición e indexación para ${domain}`,
@@ -443,7 +446,7 @@ export function generateHeuristicTasks(payload: CollectorPayload): ProposedTask[
   // not a real signal — it just means we are not measuring. In that case we
   // declare a dependency on the ga4_seo_events config task so this task auto-
   // blocks until measurement is fixed.
-  if (ga4 && ga4.configured && ga4.by_landing_page.length > 0) {
+  if (ga4 && ga4.configured && ga4.by_landing_page && ga4.by_landing_page.length > 0) {
     const measurementBroken = ga4.total_seo_conversions_28d === 0;
     const trafficZeroConv = ga4.by_landing_page
       .filter((lp) => lp.sessions >= 50 && lp.conversions === 0)
