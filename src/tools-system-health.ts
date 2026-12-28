@@ -53,7 +53,11 @@ export function registerSystemHealthTools(server: McpServer) {
       (async () => {
         const sql = getPersistenceSql();
         if (!sql) return null;
-        const rows = await sql`select started_at::text, ended_at::text, status, run_kind, jsonb_array_length(coalesce(errors, '[]'::jsonb))::int as error_count from seo_snapshot_runs order by started_at desc limit 1` as Array<Record<string, unknown>>;
+        const rows = await sql`select started_at::text, ended_at::text, status, run_kind,
+          jsonb_array_length(coalesce(errors, '[]'::jsonb))::int as error_count,
+          (select stats->'traffic'->'source_status_by_site' from seo_snapshot_runs
+            where stats ? 'traffic' order by started_at desc limit 1) as source_status_by_site
+          from seo_snapshot_runs order by started_at desc limit 1` as Array<Record<string, unknown>>;
         return rows[0] ?? null;
       })(),
       Promise.all(["DEEPSEEK_API_KEY", "ANTHROPIC_API_KEY", "SERPAPI_API_KEY", "SGAI_API_KEY", "PAGESPEED_API_KEY"].map(async (name) => [name, Boolean(await getRuntimeVariable(name))])),
@@ -62,6 +66,7 @@ export function registerSystemHealthTools(server: McpServer) {
       ? new Map(((gsc.value as { siteEntry?: Array<{ siteUrl: string; permissionLevel: string }> }).siteEntry ?? []).map((entry) => [entry.siteUrl, entry.permissionLevel]))
       : null;
     const lastRun = runs.status === "fulfilled" ? ((runs.value as Array<Record<string, unknown>>)[0] as { started_at?: string; status?: string; stats?: { analysis_status?: string }; errors?: Array<{ stage?: string; error?: string }> } | undefined) : undefined;
+    const captureStatus = snapshot.status === "fulfilled" ? (snapshot.value as { source_status_by_site?: Record<string, { gsc: string; ga4: string }> } | null)?.source_status_by_site : undefined;
     let dataforseo: Record<string, unknown>;
     try {
       if (account.status === "rejected") throw account.reason;
@@ -71,7 +76,10 @@ export function registerSystemHealthTools(server: McpServer) {
     }
     const report = {
       checked_at: new Date().toISOString(),
-      sites: sites.map((site) => ({ country: site.countryCode, domain: site.domain, gsc: !site.gscProperty ? "not_configured" : !accessible ? "check_failed" : accessible.get(site.gscProperty) && accessible.get(site.gscProperty) !== "siteUnverifiedUser" ? "verified" : "not_verified", ga4: site.ga4PropertyId ? "configured_not_tested" : "not_configured" })),
+      sites: sites.map((site) => ({ country: site.countryCode, domain: site.domain,
+        gsc: !site.gscProperty ? "not_configured" : !accessible ? "check_failed" : accessible.get(site.gscProperty) && accessible.get(site.gscProperty) !== "siteUnverifiedUser" ? "verified" : "not_verified",
+        ga4: site.ga4PropertyId ? "configured_not_tested" : "not_configured",
+        last_capture: captureStatus?.[site.domain] ?? null })),
       dataforseo,
       scrapegraph: scrapegraph.status === "rejected" ? { status: "failed", reason: String(scrapegraph.reason).slice(0, 140) } : scrapegraph.value === null ? { status: "not_configured" } : (() => {
         try { return { status: "ok", ...scrapeGraphCreditsSummary(scrapegraph.value) }; }
