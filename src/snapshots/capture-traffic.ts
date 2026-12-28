@@ -78,12 +78,13 @@ async function persistTrafficDate(
   sites: SiteConfig[],
   gscDate: string,
   ga4Date: string
-): Promise<{ ok: number; failed: number; errors: Array<{ domain: string; source: string; error: string }> }> {
+): Promise<{ ok: number; failed: number; errors: Array<{ domain: string; source: string; error: string }>; source_status_by_site: Record<string, { gsc: string; ga4: string }> }> {
   const sql = getPersistenceSql();
   if (!sql) throw new Error("DATABASE_URL not configured");
   await ensurePersistenceSchema();
   let ok = 0;
   const errors: Array<{ domain: string; source: string; error: string }> = [];
+  const source_status_by_site: Record<string, { gsc: string; ga4: string }> = {};
 
   let verified: Set<string> | null = null;
   try {
@@ -94,6 +95,7 @@ async function persistTrafficDate(
   }
 
   await mapWithConcurrency(sites, 3, async (site) => {
+    const status = source_status_by_site[site.domain] = { gsc: site.gscProperty ? "failed" : "absent", ga4: site.ga4PropertyId ? "failed" : "absent" };
     if (site.gscProperty && verified && !verified.has(site.gscProperty)) {
       errors.push({ domain: site.domain, source: "gsc", error: `No verified Search Console access for ${site.gscProperty}` });
     } else if (site.gscProperty && verified) {
@@ -108,6 +110,9 @@ async function persistTrafficDate(
               ctr = excluded.ctr, position = excluded.position, captured_at = now()
           `;
           ok++;
+          status.gsc = "data";
+        } else {
+          status.gsc = "no_data";
         }
       } catch (error) {
         errors.push({ domain: site.domain, source: "gsc", error: error instanceof Error ? error.message : "unknown" });
@@ -126,6 +131,9 @@ async function persistTrafficDate(
               conversions = excluded.conversions, captured_at = now()
           `;
           ok++;
+          status.ga4 = "data";
+        } else {
+          status.ga4 = "no_data";
         }
       } catch (error) {
         errors.push({ domain: site.domain, source: "ga4", error: error instanceof Error ? error.message : "unknown" });
@@ -133,13 +141,13 @@ async function persistTrafficDate(
     }
   });
 
-  return { ok, failed: errors.length, errors };
+  return { ok, failed: errors.length, errors, source_status_by_site };
 }
 
 // GSC has 2-3 day data lag, so querying "today" returns nothing. We query
 // 3 days back by default and store the data under that older date — what we
 // care about is the date the data is from, not the date the snapshot ran.
-export async function captureTraffic(snapshotDate: string): Promise<{ ok: number; failed: number; errors: Array<{ domain: string; source: string; error: string }> }> {
+export async function captureTraffic(snapshotDate: string) {
   const sites = await loadSiteConfigs();
   return persistTrafficDate(sites, shiftDate(snapshotDate, -3), shiftDate(snapshotDate, -1));
 }
@@ -149,12 +157,12 @@ export async function captureTraffic(snapshotDate: string): Promise<{ ok: number
 export async function backfillTrafficForDataDate(
   dataDate: string,
   domain?: string
-): Promise<{ ok: number; failed: number; errors: Array<{ domain: string; source: string; error: string }> }> {
+) {
   const sites = (await loadSiteConfigs()).filter((site) => !domain || site.domain === domain);
   return persistTrafficDate(sites, dataDate, dataDate);
 }
 
-export async function autoExpandUniverseFromGsc(daysBack: number = 7, perDomainLimit: number = 100): Promise<{ added: number; skipped: number }> {
+export async function autoExpandUniverseFromGsc(daysBack: number = 7, perDomainLimit: number = 100) {
   const sql = getPersistenceSql();
   if (!sql) throw new Error("DATABASE_URL not configured");
   await ensurePersistenceSchema();
@@ -166,6 +174,7 @@ export async function autoExpandUniverseFromGsc(daysBack: number = 7, perDomainL
 
   let added = 0;
   let skipped = 0;
+  const errors: Array<{ domain: string; error: string }> = [];
 
   for (const site of sites) {
     if (!site.gscProperty) { skipped++; continue; }
@@ -194,9 +203,9 @@ export async function autoExpandUniverseFromGsc(daysBack: number = 7, perDomainL
         if (inserted.length) added++; else skipped++;
       }
     } catch (error) {
-      // skip silently — site might not be verified or have data
+      errors.push({ domain: site.domain, error: error instanceof Error ? error.message : "unknown" });
     }
   }
 
-  return { added, skipped };
+  return { added, skipped, failed: errors.length, errors };
 }
