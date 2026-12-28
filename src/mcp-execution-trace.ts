@@ -13,6 +13,10 @@ export function executionRequestFingerprint(value: unknown): string {
   return createHash("sha256").update(stableJson(redactExecutionArguments(value))).digest("hex");
 }
 
+export function approvalRequestFingerprint(tool: string, args: unknown): string {
+  return createHash("sha256").update(stableJson({ tool, args })).digest("hex");
+}
+
 export function idempotencyKeyFingerprint(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
