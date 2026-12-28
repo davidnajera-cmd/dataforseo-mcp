@@ -23,7 +23,7 @@ test("describes read-only tools with freshness and no approval requirement", () 
   });
 });
 
-test("classifies bounded external lookups as reads so MCP clients do not need an idempotency header", () => {
+test("classifies billed external lookups as approval-gated dispatches", () => {
   for (const tool of [
     "serpapi_google_search",
     "serpapi_bing_search",
@@ -32,32 +32,28 @@ test("classifies bounded external lookups as reads so MCP clients do not need an
     "scrapegraph_smartscraper",
     "scrapegraph_searchscraper",
     "scrapegraph_markdownify",
-    "scrapegraph_crawl_status",
-    "ga4_run_report",
   ]) {
     const capability = getMcpToolCapability(tool);
-    assert.equal(capability.operation, "read", tool);
-    assert.equal(capability.capability, "seo:read", tool);
-    assert.equal(capability.approval_required, false, tool);
-    assert.equal(capability.idempotent, true, tool);
-    assert.equal(requiresMcpIdempotency(capability), false, tool);
+    assert.equal(capability.operation, "paid_dispatch", tool);
+    assert.equal(capability.capability, "research:paid_dispatch", tool);
+    assert.equal(capability.approval_required, true, tool);
+    assert.equal(requiresMcpIdempotency(capability), true, tool);
   }
+  assert.equal(getMcpToolCapability("scrapegraph_crawl_status").operation, "read");
+  assert.equal(getMcpToolCapability("ga4_run_report").operation, "read");
 });
 
-test("keeps provider read families readable before mutation-name heuristics", () => {
+test("unknown tools fail closed while known local reports remain readable", () => {
   for (const tool of [
-    "ai_optimization_chatgpt_mentions", "onpage_pages", "content_analysis_summary",
-    "business_data_google_reviews", "ahrefs_domain_rating", "semrush_domain_overview",
-    "merchant_google_products_live", "market_keyword_trends", "adlib_facebook_search",
-    "app_data_summary", "appendix_user_data", "gtm_containers_list",
+    "gtm_containers_list",
     "site_verification_list", "redirect_chain_check", "competitor_domain_gap",
-    "seo_workflow_playbook", "pagespeed_analyze_url", "keyword_cluster_builder", "seo_legacy_redirect_audit",
+    "seo_workflow_playbook", "pagespeed_analyze_url", "keyword_cluster_builder", "onpage_pages",
   ]) {
     const capability = getMcpToolCapability(tool);
     assert.equal(capability.operation, "read", tool);
     assert.equal(requiresMcpIdempotency(capability), false, tool);
   }
-  for (const tool of ["onpage_task_post", "business_data_task_post", "snapshot_run_now", "backlog_update_status", "keyword_universe_add", "bing_submit_url"]) {
+  for (const tool of ["onpage_task_post", "business_data_task_post", "snapshot_run_now", "backlog_update_status", "keyword_universe_add", "bing_submit_url", "zernio_new_future_operation"]) {
     assert.notEqual(getMcpToolCapability(tool).operation, "read", tool);
   }
 });
@@ -141,7 +137,7 @@ test("preflight reports cost, approval and scope before an agent calls a tool", 
   assert.deepEqual(
     preflightMcpToolCall("apify_run_actor", ["research:paid_dispatch"]),
     {
-      allowed: true,
+      allowed: false,
       tool: "apify_run_actor",
       operation: "paid_dispatch",
       required_capability: "research:paid_dispatch",
@@ -150,14 +146,15 @@ test("preflight reports cost, approval and scope before an agent calls a tool", 
       idempotency_required: true,
       freshness: "live",
       cost_tier: "variable",
+      reason: "approval_required",
     }
   );
 });
 
-test("requires idempotency for non-idempotent side effects but not idempotent writes", () => {
+test("requires idempotency for every side effect", () => {
   assert.equal(requiresMcpIdempotency(getMcpToolCapability("apify_run_actor")), true);
   assert.equal(requiresMcpIdempotency(getMcpToolCapability("zernio_posts_create")), true);
-  assert.equal(requiresMcpIdempotency(getMcpToolCapability("gsc_sitemaps_submit")), false);
+  assert.equal(requiresMcpIdempotency(getMcpToolCapability("gsc_sitemaps_submit")), true);
 });
 
 test("lists capabilities without exposing write tools in a read-only filter", () => {

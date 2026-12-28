@@ -1,4 +1,4 @@
-import { isMutatingMcpTool } from "./mcp-permissions.js";
+import { ACTION_TOOL_NAMES, PAID_TOOL_NAMES, READ_TOOL_NAMES } from "./mcp-tool-inventory.js";
 
 export type McpOperation = "read" | "write" | "paid_dispatch" | "workflow_run";
 export type McpFreshness = "live" | "historical" | "static";
@@ -136,7 +136,7 @@ const KNOWN_READ_TOOLS = [
 const VALID_CAPABILITY_SCOPES = new Set([
   "*", "gsc:read", "gsc:sitemap:write", "gsc:property:write", "gsc:indexing:write",
   "research:paid_dispatch", "agent:run", "backlog:sync", "history:read", "seo:read", "growth:read", "mcp:read",
-  "social:publish", "backlog:write", "local:write", "mutation:generic",
+  "social:publish", "ads:boost", "backlog:write", "local:write", "mutation:generic",
 ]);
 
 export function isValidMcpCapabilityScope(value: unknown): value is string {
@@ -151,50 +151,24 @@ export function isValidMcpCapabilityScope(value: unknown): value is string {
 export function getMcpToolCapability(tool: string): McpToolCapability {
   const override = OVERRIDES[tool];
   if (override) return { tool, ...override };
-  if (KNOWN_READ_TOOLS.includes(tool) || tool.startsWith("gsc_")) return { tool, ...READ_GSC };
-  // GA4 reports and the keyword-universe listing only retrieve existing data.
-  // Their names contain verbs such as `run`, which the conservative generic
-  // classifier below treats as mutations unless we classify them first.
-  if (tool.startsWith("ga4_")) return { tool, ...READ_SEO };
-  if (tool === "keyword_universe_list" || tool === "snapshot_runs_list") {
-    return { tool, operation: "read", capability: "history:read", approval_required: false, idempotent: true, freshness: "historical", cost_tier: "included" };
+  if (ACTION_TOOL_NAMES.has(tool)) {
+    if (tool === "zernio_ads_boost_post") return { tool, operation: "write", capability: "ads:boost", approval_required: true, idempotent: false, freshness: "live", cost_tier: "variable" };
+    if (tool.startsWith("zernio_")) return { tool, operation: "write", capability: "social:publish", approval_required: true, idempotent: false, freshness: "live", cost_tier: "included" };
+    if (tool.startsWith("backlog_")) return { tool, operation: "write", capability: "backlog:write", approval_required: true, idempotent: false, freshness: "live", cost_tier: "included" };
+    if (tool.startsWith("gsc_")) return { tool, operation: "write", capability: tool.includes("sitemap") ? "gsc:sitemap:write" : "gsc:indexing:write", approval_required: true, idempotent: false, freshness: "live", cost_tier: "included" };
+    if (tool === "site_verification_verify") return { tool, operation: "write", capability: "gsc:property:write", approval_required: true, idempotent: false, freshness: "live", cost_tier: "included" };
+    if (tool === "snapshot_run_now") return { tool, operation: "workflow_run", capability: "agent:run", approval_required: true, idempotent: false, freshness: "live", cost_tier: "variable" };
+    if (tool === "gbp_backfill_now") return { tool, operation: "write", capability: "local:write", approval_required: true, idempotent: false, freshness: "live", cost_tier: "included" };
+    if (/^(?:serp_|onpage_|business_|merchant_|scrapegraph_)/.test(tool)) return { tool, operation: "paid_dispatch", capability: "research:paid_dispatch", approval_required: true, idempotent: false, freshness: "live", cost_tier: "variable" };
+    return { tool, operation: "write", capability: "mutation:generic", approval_required: true, idempotent: false, freshness: "live", cost_tier: "included" };
   }
-  // Provider reporting endpoints are idempotent reads even when their names
-  // contain conservative mutation verbs such as analyze, run, or request.
-  // Keep genuine task creation and state changes below the mutation gate.
-  const providerRead = /^(?:ai_optimization_|content_analysis_|ahrefs_|semrush_|market_|adlib_|app_|appendix_|gtm_|pagespeed_|redirect_chain_check$|competitor_domain_gap$|seo_workflow_playbook$|site_verification_list$)/.test(tool)
-    || (tool.startsWith("onpage_") && tool !== "onpage_task_post")
-    || (tool.startsWith("business_") && !tool.endsWith("_task_post"))
-    || /^merchant_.*_live$/.test(tool);
-  if (tool === "keyword_cluster_builder" || tool === "seo_legacy_redirect_audit") return { tool, ...READ_SEO };
-  if (providerRead) return { tool, ...READ_SEO };
-  if (isMutatingMcpTool(tool)) {
-    if (tool.startsWith("zernio_")) {
-      return { tool, operation: "write", capability: "social:publish", approval_required: true, idempotent: false, freshness: "live", cost_tier: "variable" };
-    }
-    if (tool.startsWith("backlog_")) {
-      return { tool, operation: "write", capability: "backlog:write", approval_required: true, idempotent: false, freshness: "live", cost_tier: "included" };
-    }
-    if (tool.startsWith("gbp_")) {
-      return { tool, operation: "write", capability: "local:write", approval_required: true, idempotent: false, freshness: "live", cost_tier: "included" };
-    }
-    if (tool.startsWith("apify_") || tool.startsWith("scrapegraph_")) {
-      return { tool, operation: "paid_dispatch", capability: "research:paid_dispatch", approval_required: true, idempotent: false, freshness: "live", cost_tier: "variable" };
-    }
-    return { tool, operation: "write", capability: "mutation:generic", approval_required: true, idempotent: false, freshness: "live", cost_tier: "variable" };
+  if (PAID_TOOL_NAMES.has(tool)) return { tool, operation: "paid_dispatch", capability: "research:paid_dispatch", approval_required: true, idempotent: false, freshness: "live", cost_tier: "variable" };
+  if (READ_TOOL_NAMES.has(tool)) {
+    if (tool.startsWith("gsc_")) return { tool, ...READ_GSC };
+    const capability = /^(?:history_|snapshot_|keyword_universe_|agent_runs_|backlog_)/.test(tool) ? "history:read" : tool.startsWith("zernio_") ? "growth:read" : "seo:read";
+    return { tool, operation: "read", capability, approval_required: false, idempotent: true, freshness: capability === "history:read" ? "historical" : "live", cost_tier: "included" };
   }
-  if (tool.startsWith("history_")) {
-    return { tool, operation: "read", capability: "history:read", approval_required: false, idempotent: true, freshness: "historical", cost_tier: "included" };
-  }
-  // These tools may consume provider quota, but only retrieve data. Keeping
-  // them read-only lets MCP clients such as Claude invoke them without an HTTP
-  // idempotency header, while preserving idempotency for job creation above.
-  if (/^(?:backlinks|labs_google|serp(?:api)?|keywords|domain|pagespeed|clarity|ga4|schema|http|bing|wayback|scrapegraph)_/.test(tool)) {
-    return { tool, ...READ_SEO };
-  }
-  if (/^(?:zernio_|gbp_|backlog_|snapshot_|brand_|social_)/.test(tool)) {
-    return { tool, operation: "read", capability: "growth:read", approval_required: false, idempotent: true, freshness: "live", cost_tier: "included" };
-  }
+  // Unknown tools have no implicit read privilege, regardless of provider prefix.
   return { tool, operation: "write", capability: "mutation:generic", approval_required: true, idempotent: false, freshness: "live", cost_tier: "variable" };
 }
 
@@ -204,7 +178,7 @@ export function getMcpToolCapability(tool: string): McpToolCapability {
  * provider jobs, publications, or workflow runs.
  */
 export function requiresMcpIdempotency(capability: McpToolCapability): boolean {
-  return capability.operation !== "read" && !capability.idempotent;
+  return capability.operation !== "read";
 }
 
 export function listMcpCapabilities(filter: { operation?: McpOperation } = {}, registeredNames?: readonly string[]): McpToolCapability[] {
@@ -243,8 +217,9 @@ export function authorizeMcpToolCall(
 export function preflightMcpToolCall(tool: string, capabilityScopes: readonly string[]) {
   const capability = getMcpToolCapability(tool);
   const authorization = authorizeMcpToolCall(tool, capabilityScopes, false);
+  const allowed = authorization.allowed && !capability.approval_required;
   return {
-    allowed: authorization.allowed,
+    allowed,
     tool: capability.tool,
     operation: capability.operation,
     required_capability: capability.capability,
@@ -253,6 +228,6 @@ export function preflightMcpToolCall(tool: string, capabilityScopes: readonly st
     idempotency_required: requiresMcpIdempotency(capability),
     freshness: capability.freshness,
     cost_tier: capability.cost_tier,
-    ...(authorization.allowed ? {} : { reason: authorization.reason }),
+    ...(authorization.allowed ? capability.approval_required ? { reason: "approval_required" } : {} : { reason: authorization.reason }),
   };
 }

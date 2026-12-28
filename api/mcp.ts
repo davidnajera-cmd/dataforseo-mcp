@@ -127,6 +127,11 @@ export default async function handler(
       res.end(JSON.stringify({ error: "forbidden", reason: "domain_not_in_key_scope", domains: outOfScopeHosts }));
       return;
     }
+    if (capability?.approval_required) {
+      res.writeHead(403, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "approval_required", tool: toolName, hint: "This action needs an exact, single-use server approval before it can run." }));
+      return;
+    }
     if (capability && requiresMcpIdempotency(capability) && !idempotencyKey) {
       if (!actorKeyId) {
         res.writeHead(400, { "Content-Type": "application/json" });
