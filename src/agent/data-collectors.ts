@@ -1,5 +1,5 @@
 import { post, get } from "../dataforseo-client.js";
-import { gscPost } from "../gsc-client.js";
+import { gscGet, gscPost } from "../gsc-client.js";
 import { ga4Post } from "../ga4-client.js";
 import { GA4_CONVERSION_EVENT_NAMES, GA4_CLEAN_KEY_EVENTS_TIMESTAMP, ga4AndExpression, ga4ExactStringExpression, ga4HostNameExpression, ga4InListExpression } from "../ga4-site-filters.js";
 import { getRuntimeVariable } from "../runtime-config.js";
@@ -24,7 +24,6 @@ export async function collectGscOpportunities(site: SiteContext, days: number = 
   if (!site.gscProperty) return [];
   const today = new Date().toISOString().slice(0, 10);
   const start = new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10);
-  try {
     const result = await gscPost(`/sites/${encodeURIComponent(site.gscProperty)}/searchAnalytics/query`, {
       startDate: start, endDate: today, dimensions: ["query", "page"], rowLimit: 5000, type: "web",
     }) as { rows?: Array<{ keys?: string[]; clicks: number; impressions: number; ctr: number; position: number }> };
@@ -41,9 +40,6 @@ export async function collectGscOpportunities(site: SiteContext, days: number = 
       }))
       .sort((a, b) => b.opportunity_score - a.opportunity_score)
       .slice(0, 50);
-  } catch {
-    return [];
-  }
 }
 
 export type GscTopMover = { query: string; clicks_current: number; clicks_prior: number; delta: number };
@@ -53,7 +49,6 @@ export async function collectGscMovers(site: SiteContext): Promise<{ gainers: Gs
   const end = new Date().toISOString().slice(0, 10);
   const mid = new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10);
   const start = new Date(Date.now() - 60 * 86400_000).toISOString().slice(0, 10);
-  try {
     const body = (s: string, e: string) => ({ startDate: s, endDate: e, dimensions: ["query"], rowLimit: 1000, type: "web" });
     const [current, prior] = await Promise.all([
       gscPost(`/sites/${encodeURIComponent(site.gscProperty)}/searchAnalytics/query`, body(mid, end)) as Promise<{ rows?: Array<{ keys?: string[]; clicks: number }> }>,
@@ -68,15 +63,11 @@ export async function collectGscMovers(site: SiteContext): Promise<{ gainers: Gs
     const gainers = [...merged].sort((a, b) => b.delta - a.delta).slice(0, 10);
     const losers = [...merged].sort((a, b) => a.delta - b.delta).slice(0, 10);
     return { gainers, losers };
-  } catch {
-    return { gainers: [], losers: [] };
-  }
 }
 
 export async function collectBacklinksSnapshot(site: SiteContext) {
   const cached = await getLatestBacklinks(site.domain).catch(() => null);
   if (cached) return { source: "db" as const, data: cached, anchors: null as Array<{ anchor: string; backlinks: number; spam_score?: number }> | null };
-  try {
     const summary = await post("/backlinks/summary/live", { target: site.domain, include_subdomains: true }) as any;
     const sum = summary.tasks?.[0]?.result?.[0];
     if (!sum) return { source: "missing" as const, data: null, anchors: null };
@@ -86,43 +77,32 @@ export async function collectBacklinksSnapshot(site: SiteContext) {
       data: { snapshot_date: new Date().toISOString().slice(0, 10), domain: site.domain, total_backlinks: sum.backlinks, referring_domains: sum.referring_domains, referring_main_domains: sum.referring_main_domains, broken_backlinks: sum.broken_backlinks, rank: sum.rank, spam_score: sum.backlinks_spam_score },
       anchors: (anchors.tasks?.[0]?.result?.[0]?.items ?? []).slice(0, 20),
     };
-  } catch {
-    return { source: "missing" as const, data: null, anchors: null };
-  }
 }
 
 export async function collectRankingsSnapshot(site: SiteContext) {
-  return getLatestDomainRankings(site.domain).catch(() => null);
+  return getLatestDomainRankings(site.domain);
 }
 
 export async function collectLlmVisibility(site: SiteContext) {
-  return getLatestLlmVisibility(site.domain).catch(() => []);
+  return getLatestLlmVisibility(site.domain);
 }
 
 export async function collectTrafficTrend(site: SiteContext, days: number = 28) {
   const [gsc, ga4] = await Promise.all([
-    getTrafficTrend(site.domain, "gsc", days).catch(() => []),
-    getTrafficTrend(site.domain, "ga4", days).catch(() => []),
+    getTrafficTrend(site.domain, "gsc", days),
+    getTrafficTrend(site.domain, "ga4", days),
   ]);
   return { gsc, ga4 };
 }
 
 export async function collectSitemapStatus(site: SiteContext) {
   if (!site.gscProperty) return null;
-  try {
-    const list = await gscPost(`/sites/${encodeURIComponent(site.gscProperty)}/sitemaps`, {}) as any;
-    return list?.sitemap ?? null;
-  } catch {
-    return null;
-  }
+  const list = await gscGet(`/sites/${encodeURIComponent(site.gscProperty)}/sitemaps`) as any;
+  return list?.sitemap ?? [];
 }
 
 export async function collectAccountUserData() {
-  try {
-    return await get("/appendix/user_data") as unknown;
-  } catch {
-    return null;
-  }
+  return get("/appendix/user_data") as Promise<unknown>;
 }
 
 // GA4 key events / conversion summary for the site. Returns the top events by
@@ -143,7 +123,9 @@ export type Ga4ConversionSnapshot = {
   total_events_28d: number;
   total_seo_conversions_28d: number;
   events: Ga4KeyEvent[];
-  by_landing_page: Array<{ landing_page: string; sessions: number; conversions: number }>;
+  by_landing_page: Array<{ landing_page: string; sessions: number; conversions: number }> | null;
+  landing_pages_status: "data" | "no_data" | "failed" | "absent";
+  landing_pages_error?: string;
 };
 
 const SEO_CONVERSION_NAME_PATTERNS = [
@@ -159,14 +141,13 @@ function isSeoConversionEvent(name: string): boolean {
 
 export async function collectGa4ConversionEvents(site: SiteContext): Promise<Ga4ConversionSnapshot> {
   if (!site.ga4PropertyId) {
-    return { configured: false, message: "Sin GA4_PROPERTY_ID para este sitio.", total_events_28d: 0, total_seo_conversions_28d: 0, events: [], by_landing_page: [] };
+    return { configured: false, message: "Sin GA4_PROPERTY_ID para este sitio.", total_events_28d: 0, total_seo_conversions_28d: 0, events: [], by_landing_page: null, landing_pages_status: "absent" };
   }
   const property = site.ga4PropertyId.startsWith("properties/") ? site.ga4PropertyId : `properties/${site.ga4PropertyId}`;
   const today = new Date().toISOString().slice(0, 10);
   const start = new Date(Date.now() - 28 * 86400_000).toISOString().slice(0, 10);
   const hostExpression = ga4HostNameExpression(site.domain);
 
-  try {
     const [eventsRes, totalsRes, seoConversionsRes] = await Promise.all([
       ga4Post(`/${property}:runReport`, {
         dateRanges: [{ startDate: start, endDate: today }],
@@ -198,7 +179,9 @@ export async function collectGa4ConversionEvents(site: SiteContext): Promise<Ga4
     const totalSeo = Number(seoConversionsRes.rows?.[0]?.metricValues?.[0]?.value ?? 0);
 
     // Sessions + whitelisted conversion events by landing page (organic only, host filtered).
-    let byLanding: Array<{ landing_page: string; sessions: number; conversions: number }> = [];
+    let byLanding: Ga4ConversionSnapshot["by_landing_page"] = null;
+    let landingPagesStatus: Ga4ConversionSnapshot["landing_pages_status"] = "failed";
+    let landingPagesError: string | undefined;
     try {
       const [sessionRes, conversionRes] = await Promise.all([
         ga4Post(`/${property}:runReport`, {
@@ -236,8 +219,10 @@ export async function collectGa4ConversionEvents(site: SiteContext): Promise<Ga4
           conversions: conversionMap.get(landing_page) ?? 0,
         };
       });
-    } catch {
-      // landing page query optional
+      landingPagesStatus = byLanding.length > 0 ? "data" : "no_data";
+    } catch (error) {
+      // Keep aggregate events even when the landing-page breakdown fails.
+      landingPagesError = error instanceof Error ? error.message : String(error);
     }
 
     return {
@@ -249,15 +234,7 @@ export async function collectGa4ConversionEvents(site: SiteContext): Promise<Ga4
       total_seo_conversions_28d: totalSeo,
       events: events.slice(0, 25),
       by_landing_page: byLanding,
+      landing_pages_status: landingPagesStatus,
+      landing_pages_error: landingPagesError,
     };
-  } catch (error) {
-    return {
-      configured: false,
-      message: error instanceof Error ? error.message : "GA4 no respondió.",
-      total_events_28d: 0,
-      total_seo_conversions_28d: 0,
-      events: [],
-      by_landing_page: [],
-    };
-  }
 }

@@ -85,25 +85,53 @@ export async function runAgent(): Promise<AgentRunResult> {
     const rawPerSite: Record<string, unknown> = {};
     for (const site of sites) {
       try {
-        const [opportunities, movers, backlinks, rankings, llm, traffic, sitemaps, ga4Conversions] = await Promise.all([
-          collectGscOpportunities(site).catch(() => []),
-          collectGscMovers(site).catch(() => ({ gainers: [], losers: [] })),
-          collectBacklinksSnapshot(site).catch(() => ({ source: "missing" as const, data: null, anchors: null })),
-          collectRankingsSnapshot(site).catch(() => null),
-          collectLlmVisibility(site).catch(() => []),
-          collectTrafficTrend(site, 28).catch(() => ({ gsc: [], ga4: [] })),
-          collectSitemapStatus(site).catch(() => null),
-          collectGa4ConversionEvents(site).catch(() => ({ configured: false, message: "ga4 collector failed", total_events_28d: 0, total_seo_conversions_28d: 0, events: [], by_landing_page: [] })),
+        const sources = ["gsc_opportunities", "gsc_movers_60d", "backlinks", "rankings_snapshot", "llm_visibility", "traffic_trend_28d", "sitemaps", "ga4_conversions"];
+        const collected = await Promise.allSettled([
+          collectGscOpportunities(site),
+          collectGscMovers(site),
+          collectBacklinksSnapshot(site),
+          collectRankingsSnapshot(site),
+          collectLlmVisibility(site),
+          collectTrafficTrend(site, 28),
+          collectSitemapStatus(site),
+          collectGa4ConversionEvents(site),
         ]);
+        const sourceStatus = Object.fromEntries(collected.map((result, index) => {
+          const name = sources[index];
+          if (result.status === "rejected") {
+            const reason = result.reason instanceof Error ? result.reason.message : String(result.reason);
+            errors.push({ stage: "collect", domain: site.domain, source: name, error: reason });
+            return [name, { status: "failed", reason }];
+          }
+          if ((name.startsWith("gsc_") || name === "sitemaps") && !site.gscProperty) return [name, { status: "absent", reason: "GSC property not configured" }];
+          if (name === "ga4_conversions" && !site.ga4PropertyId) return [name, { status: "absent", reason: "GA4 property not configured" }];
+          const value = result.value;
+          const empty = value == null || (Array.isArray(value) && value.length === 0)
+            || (name === "backlinks" && (value as { data: unknown }).data == null)
+            || (name === "ga4_conversions" && (value as { total_events_28d: number }).total_events_28d === 0)
+            || (name === "gsc_movers_60d" && (value as { gainers: unknown[]; losers: unknown[] }).gainers.length === 0 && (value as { losers: unknown[] }).losers.length === 0)
+            || (name === "traffic_trend_28d" && (value as { gsc: unknown[]; ga4: unknown[] }).gsc.length === 0 && (value as { ga4: unknown[] }).ga4.length === 0);
+          return [name, { status: empty ? "no_data" : "data" }];
+        }));
+        const [opportunities, movers, backlinks, rankings, llm, traffic, sitemaps, ga4Conversions] = collected.map((result) => result.status === "fulfilled" ? result.value : null) as [
+          Awaited<ReturnType<typeof collectGscOpportunities>> | null,
+          Awaited<ReturnType<typeof collectGscMovers>> | null,
+          Awaited<ReturnType<typeof collectBacklinksSnapshot>> | null,
+          Awaited<ReturnType<typeof collectRankingsSnapshot>> | null,
+          Awaited<ReturnType<typeof collectLlmVisibility>> | null,
+          Awaited<ReturnType<typeof collectTrafficTrend>> | null,
+          Awaited<ReturnType<typeof collectSitemapStatus>> | null,
+          Awaited<ReturnType<typeof collectGa4ConversionEvents>> | null,
+        ];
 
         // Annotate top GSC queries with the DNA Music academic catalog mapper.
         // Only for dnamusic.edu.co (CO catalog). Other sites get null annotations.
         const annotateQueries = site.domain === "dnamusic.edu.co";
         const annotatedOpportunities = annotateQueries
-          ? opportunities.map((o, i) => i < 30 ? { ...o, mapping: mapQueriesBulk([o.query])[0] } : o)
+          ? opportunities?.map((o, i) => i < 30 ? { ...o, mapping: mapQueriesBulk([o.query])[0] } : o)
           : opportunities;
         const annotatedMovers = annotateQueries
-          ? {
+          ? movers && {
               gainers: movers.gainers.map((g) => ({ ...g, mapping: mapQueriesBulk([g.query])[0] })),
               losers: movers.losers.map((l) => ({ ...l, mapping: mapQueriesBulk([l.query])[0] })),
             }
@@ -112,11 +140,12 @@ export async function runAgent(): Promise<AgentRunResult> {
         rawPerSite[site.domain] = {
           domain: site.domain,
           country: site.countryCode,
+          source_status: sourceStatus,
           uses_dna_catalog: annotateQueries,
           gsc_opportunities: annotatedOpportunities,
           gsc_movers_60d: annotatedMovers,
-          backlinks: backlinks.data,
-          backlinks_anchors: backlinks.anchors,
+          backlinks: backlinks?.data ?? null,
+          backlinks_anchors: backlinks?.anchors ?? null,
           rankings_snapshot: rankings,
           llm_visibility: llm,
           traffic_trend_28d: traffic,
@@ -128,6 +157,7 @@ export async function runAgent(): Promise<AgentRunResult> {
       }
     }
     stats.collected_sites = Object.keys(rawPerSite);
+    stats.source_status_by_site = Object.fromEntries(Object.entries(rawPerSite).map(([domain, value]) => [domain, (value as { source_status: unknown }).source_status]));
 
     // 1.5 Heuristic tasks (rule-based, no LLM, cheap, deterministic).
     // Insert directly to backlog AND pass to Opus as context so it does not duplicate.
