@@ -89,6 +89,8 @@ export default async function handler(
   const requireKey = isMcpApiKeyRequired(bundle);
   let completeTrace: (() => Promise<void>) | undefined;
   let actorKeyId: number | undefined;
+  let capabilityScopes: string[] = [];
+  let allowLegacyMutations = false;
 
   // Claude's web connector starts its OAuth flow only after a protected-resource
   // challenge. The dedicated Claude profile is its OAuth endpoint; other profiles retain
@@ -105,6 +107,8 @@ export default async function handler(
       return;
     }
     actorKeyId = normalizeTraceActorKeyId(v.id) ?? undefined;
+    capabilityScopes = v.capability_scopes ?? [];
+    allowLegacyMutations = v.capability_scopes === null && v.allow_mutations;
     // If the key has a bundle_scope set, enforce that the requested bundle is in scope.
     if (v.bundle_scope && bundle && !v.bundle_scope.includes(bundle)) {
       res.writeHead(403, { "Content-Type": "application/json" });
@@ -208,7 +212,7 @@ export default async function handler(
     };
   }
 
-  const server = createServer({ bundle, actorKeyId });
+  const server = createServer({ bundle, actorKeyId, capabilityScopes, allowLegacyMutations });
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined, // stateless mode
   });

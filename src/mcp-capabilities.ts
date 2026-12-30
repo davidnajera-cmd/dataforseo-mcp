@@ -214,9 +214,9 @@ export function authorizeMcpToolCall(
   return { allowed: false, reason: "capability_scope_required", required_capability: capability.capability };
 }
 
-export function preflightMcpToolCall(tool: string, capabilityScopes: readonly string[]) {
+export function preflightMcpToolCall(tool: string, capabilityScopes: readonly string[], allowLegacyMutations = false) {
   const capability = getMcpToolCapability(tool);
-  const authorization = authorizeMcpToolCall(tool, capabilityScopes, false);
+  const authorization = authorizeMcpToolCall(tool, capabilityScopes, allowLegacyMutations);
   const allowed = authorization.allowed && !capability.approval_required;
   return {
     allowed,
