@@ -133,6 +133,16 @@ test("never classifies social publication as a read-only capability", () => {
   assert.equal(capability.approval_required, true);
 });
 
+test("an authorized Claude connector can reply directly while retries remain protected", () => {
+  const capability = getMcpToolCapability("zernio_googlebusiness_review_reply_upsert");
+  assert.equal(capability.operation, "write");
+  assert.equal(capability.capability, "social:publish");
+  assert.equal(capability.approval_required, false);
+  assert.equal(requiresMcpIdempotency(capability), true);
+  assert.equal(preflightMcpToolCall(capability.tool, ["*"]).allowed, true);
+  assert.equal(preflightMcpToolCall(capability.tool, ["seo:read"]).allowed, false);
+});
+
 test("preflight reports cost, approval and scope before an agent calls a tool", () => {
   assert.deepEqual(
     preflightMcpToolCall("apify_run_actor", ["research:paid_dispatch"]),

@@ -119,6 +119,10 @@ const OVERRIDES: Record<string, CapabilityOverride> = {
     operation: "write", capability: "backlog:sync", approval_required: true,
     idempotent: false, freshness: "live", cost_tier: "included",
   },
+  zernio_googlebusiness_review_reply_upsert: {
+    operation: "write", capability: "social:publish", approval_required: false,
+    idempotent: false, freshness: "live", cost_tier: "included",
+  },
 };
 
 const KNOWN_READ_TOOLS = [

@@ -1,12 +1,14 @@
 # Acciones que cambian estado
 
-Inventario revisado de las 370 herramientas el 27 de diciembre de 2026. Estas 58 herramientas crean, publican, responden, modifican o eliminan estado. Todas requieren alcance, aprobación individual del servidor y protección contra repetición.
+Inventario revisado de las 370 herramientas el 27 de diciembre de 2026. Estas 58 herramientas crean, publican, responden, modifican o eliminan estado. Todas requieren alcance y protección contra repetición. La respuesta a reseñas de Google es la única que acepta la aprobación de David en la conversación, sin segunda aprobación del servidor; las demás siguen exigiendo aprobación individual del servidor.
 
 Las 148 consultas o trabajos que consumen créditos están enumerados por nombre en `src/mcp-tool-inventory.ts` (`PAID_TOOL_NAMES`) y también requieren aprobación. No existe tope de presupuesto.
 
 ## Autorización
 
 El administrador emite una aprobación para una clave MCP, una herramienta y sus argumentos exactos mediante `POST /api/mcp-approvals` con `x-admin-token`. El cuerpo contiene `actor_key_id`, `tool`, `arguments`, `reason` y `expires_minutes` (1–60). El servidor guarda solo la huella de los argumentos y consume la aprobación una vez. Una herramienta nueva debe añadirse al inventario revisado antes de poder recibir una aprobación.
+
+`zernio_googlebusiness_review_reply_upsert` funciona directamente para una conexión autenticada con `social:publish` (incluye el conector completo de Claude). Claude debe esperar la aprobación explícita de David del texto exacto en la conversación. El servidor conserva la deduplicación y el registro de la ejecución, pero no puede inspeccionar la aprobación conversacional.
 
 ## Listado de acciones
 
