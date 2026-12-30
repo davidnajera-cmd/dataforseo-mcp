@@ -136,7 +136,6 @@ const BUNDLE_PATTERNS: Record<Exclude<BundleName, "full">, Array<RegExp | string
   claude: [
     /^mcp_system_health$/,
     /^seo_market_brief$/,
-    /^zernio_googlebusiness_review_reply_upsert$/,
     /^backlog_(list|get|create|cleanup_preview)$/,
     /^seo_audit_start$/,
     /^seo_audit_scorecard$/,

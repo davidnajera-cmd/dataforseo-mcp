@@ -1,11 +1,11 @@
 import { createServer } from "../src/server.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { MCP_API_KEY_REQUESTS_PER_MINUTE, consumeMcpApiKeyQuota, validateApiKey, validateMcpAccessToken } from "../src/api-key-auth.js";
-import { isToolInBundle, isValidBundle, type BundleName } from "../src/bundles.js";
+import { isValidBundle, type BundleName } from "../src/bundles.js";
 import { requestedMcpToolName } from "../src/mcp-permissions.js";
 import { authorizeMcpToolCall, getMcpToolCapability, requiresMcpIdempotency } from "../src/mcp-capabilities.js";
 import { approvalRequestFingerprint, executionTraceFinalState, idempotencyKeyFingerprint, normalizeIdempotencyKey, normalizeTraceActorKeyId, redactExecutionArguments, serverGeneratedIdempotencyKey } from "../src/mcp-execution-trace.js";
-import { consumeMcpApproval, requestReviewReplyApproval, REVIEW_REPLY_TOOL } from "../src/mcp-approval-store.js";
+import { consumeMcpApproval } from "../src/mcp-approval-store.js";
 import { finishMcpExecutionRun, startMcpExecutionRun } from "../src/persistence-store.js";
 import { findOutOfScopeOwnedHosts } from "../src/mcp-domain-scope.js";
 import { randomUUID } from "node:crypto";
@@ -30,10 +30,6 @@ export function isMcpRateLimitExceeded(requestCount: number): boolean {
 
 export function isMcpToolAuthorized(toolName: string, capabilityScopes: readonly string[], allowLegacyMutations: boolean): boolean {
   return authorizeMcpToolCall(toolName, capabilityScopes, allowLegacyMutations).allowed;
-}
-
-export function canRequestReviewReplyApproval(toolName: string | undefined, bundle: BundleName | undefined): boolean {
-  return toolName === REVIEW_REPLY_TOOL && (!bundle || isToolInBundle(toolName, bundle));
 }
 
 /**
@@ -138,8 +134,7 @@ export default async function handler(
       return;
     }
     const permission = toolName ? authorizeMcpToolCall(toolName, v.capability_scopes ?? [], v.capability_scopes === null && v.allow_mutations) : { allowed: true } as const;
-    const reviewReplyRequest = canRequestReviewReplyApproval(toolName, bundle);
-    if (!permission.allowed && !reviewReplyRequest) {
+    if (!permission.allowed) {
       res.writeHead(403, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: "forbidden", reason: permission.reason, tool: toolName, required_capability: permission.required_capability }));
       return;
@@ -160,29 +155,6 @@ export default async function handler(
         return;
       }
       if (!approvalId) {
-        if (reviewReplyRequest && actorKeyId) {
-          try {
-            const request = await requestReviewReplyApproval(actorKeyId, requestArgs);
-            res.setHeader("Content-Type", "application/json; charset=utf-8");
-            res.setHeader("Cache-Control", "no-store");
-            res.writeHead(200);
-            res.end(JSON.stringify({
-              jsonrpc: "2.0",
-              id: body && typeof body === "object" ? (body as { id?: unknown }).id ?? null : null,
-              result: {
-                content: [{ type: "text", text: request.status === "approved"
-                  ? `approval_already_used: La solicitud ${request.id} ya fue aprobada y su permiso se usó. Comprueba el estado público de la reseña antes de solicitar otra aprobación.`
-                  : `approval_pending: La respuesta a la reseña requiere aprobación individual. Solicitud ${request.id}, vigente hasta ${request.expires_at}. David puede revisar el texto exacto en Growth Control → Variables → Aprobaciones MCP. Una vez aprobada, repite esta herramienta con los mismos argumentos.` }],
-                isError: true,
-              },
-            }));
-            return;
-          } catch (error) {
-            res.writeHead(error instanceof Error && error.message === "invalid_approval_request" ? 400 : 503, { "Content-Type": "application/json" });
-            res.end(JSON.stringify({ error: error instanceof Error && error.message === "invalid_approval_request" ? "invalid_approval_request" : "approval_store_unavailable" }));
-            return;
-          }
-        }
         res.writeHead(403, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: "approval_required", tool: toolName, hint: "This action needs an exact, single-use server approval before it can run." }));
         return;

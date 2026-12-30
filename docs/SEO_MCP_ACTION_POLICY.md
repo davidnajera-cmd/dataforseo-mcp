@@ -8,8 +8,6 @@ Las 148 consultas o trabajos que consumen créditos están enumerados por nombre
 
 El administrador emite una aprobación para una clave MCP, una herramienta y sus argumentos exactos mediante `POST /api/mcp-approvals` con `x-admin-token`. El cuerpo contiene `actor_key_id`, `tool`, `arguments`, `reason` y `expires_minutes` (1–60). El servidor guarda solo la huella de los argumentos y consume la aprobación una vez. Una herramienta nueva debe añadirse al inventario revisado antes de poder recibir una aprobación.
 
-Para responder una reseña de Google desde Claude, el agente llama `zernio_googlebusiness_review_reply_upsert` con el texto definitivo. Si falta permiso, el MCP guarda una solicitud pendiente y devuelve su identificador sin publicar. David revisa y aprueba o rechaza el texto exacto en Growth Control → Variables → Aprobaciones MCP, usando el token administrador. Al aprobar, el agente repite la llamada con los mismos argumentos: la aprobación concede **solo esa respuesta**, incluso si el conector tiene alcance de lectura, y se consume una vez. Las solicitudes vencen en 60 minutos. El resto de acciones conserva sus permisos y aprobaciones habituales.
-
 ## Listado de acciones
 
 - `agent_run_now`

@@ -41,10 +41,8 @@ test("preflight uses authenticated scopes, not scopes claimed by the caller", as
   assert.equal(full.reason, "approval_required");
   assert.equal(full.required_capability, "social:publish");
   const limited = JSON.parse((await preflight(["seo:read"])({ tool, capability_scopes: ["*"] })).content[0].text);
-  assert.equal(limited.reason, "approval_required");
+  assert.equal(limited.reason, "capability_scope_required");
   assert.equal(limited.allowed, false);
-  const boost = JSON.parse((await preflight(["seo:read"])({ tool: "zernio_ads_boost_post", capability_scopes: ["*"] })).content[0].text);
-  assert.equal(boost.reason, "capability_scope_required");
   const legacy = JSON.parse((await preflight([], true)({ tool })).content[0].text);
   assert.equal(legacy.reason, "approval_required");
 });
