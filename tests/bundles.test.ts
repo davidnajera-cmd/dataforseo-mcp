@@ -40,5 +40,6 @@ test("uses a separate OAuth bundle for Claude without widening its tools", () =>
   assert.equal(isToolInBundle("seo_audit_start", "claude"), true);
   assert.equal(isToolInBundle("seo_market_brief", "claude"), true);
   assert.equal(isToolInBundle("backlog_create", "claude"), true);
+  assert.equal(isToolInBundle("zernio_googlebusiness_review_reply_upsert", "claude"), true);
   assert.equal(isToolInBundle("gsc_request_indexing", "claude"), false);
 });

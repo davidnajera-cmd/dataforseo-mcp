@@ -218,6 +218,8 @@ export function preflightMcpToolCall(tool: string, capabilityScopes: readonly st
   const capability = getMcpToolCapability(tool);
   const authorization = authorizeMcpToolCall(tool, capabilityScopes, allowLegacyMutations);
   const allowed = authorization.allowed && !capability.approval_required;
+  // A reviewed, one-use approval can authorize this exact reply even for a read-scoped connector.
+  const reviewReplyApproval = tool === "zernio_googlebusiness_review_reply_upsert";
   return {
     allowed,
     tool: capability.tool,
@@ -228,6 +230,7 @@ export function preflightMcpToolCall(tool: string, capabilityScopes: readonly st
     idempotency_required: requiresMcpIdempotency(capability),
     freshness: capability.freshness,
     cost_tier: capability.cost_tier,
-    ...(authorization.allowed ? capability.approval_required ? { reason: "approval_required" } : {} : { reason: authorization.reason }),
+    ...(reviewReplyApproval ? { reason: "approval_required", approval_path: "Call this tool to create a pending request; approve its exact text in Growth Control > Variables > Aprobaciones MCP, then retry the same arguments." }
+      : authorization.allowed ? capability.approval_required ? { reason: "approval_required" } : {} : { reason: authorization.reason }),
   };
 }

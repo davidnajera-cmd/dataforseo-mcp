@@ -94,6 +94,15 @@ test("requires an explicit granular capability for sensitive tool calls", () => 
   );
 });
 
+test("Google review replies expose the per-action approval path to read-scoped agents", () => {
+  const preflight = preflightMcpToolCall("zernio_googlebusiness_review_reply_upsert", ["seo:read"]);
+  assert.equal(preflight.allowed, false);
+  assert.equal(preflight.approval_required, true);
+  assert.equal(preflight.reason, "approval_required");
+  assert.equal(preflight.required_capability, "social:publish");
+  assert.equal(preflight.idempotency_required, true);
+});
+
 test("always permits authenticated access to safe MCP discovery and recovery tools", () => {
   assert.deepEqual(authorizeMcpToolCall("mcp_tool_preflight", ["gsc:read"], false), { allowed: true });
   assert.deepEqual(authorizeMcpToolCall("mcp_execution_status", ["gsc:read"], false), { allowed: true });

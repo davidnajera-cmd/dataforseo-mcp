@@ -152,6 +152,20 @@ export async function ensurePersistenceSchema(): Promise<void> {
     )
   `;
   await sql`create index if not exists mcp_action_approvals_available on mcp_action_approvals (actor_key_id, tool_name, request_fingerprint, expires_at) where consumed_at is null`;
+  await sql`
+    create table if not exists mcp_approval_requests (
+      id uuid primary key,
+      actor_key_id bigint not null,
+      tool_name text not null,
+      request_fingerprint text not null,
+      arguments jsonb not null,
+      status text not null default 'pending',
+      created_at timestamptz not null default now(),
+      expires_at timestamptz not null,
+      decided_at timestamptz
+    )
+  `;
+  await sql`create unique index if not exists mcp_approval_requests_pending on mcp_approval_requests (actor_key_id, tool_name, request_fingerprint) where status = 'pending'`;
 
   await sql`
     create table if not exists mcp_video_evidence (
