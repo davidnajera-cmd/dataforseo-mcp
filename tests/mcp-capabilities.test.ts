@@ -94,15 +94,6 @@ test("requires an explicit granular capability for sensitive tool calls", () => 
   );
 });
 
-test("Google review replies expose the per-action approval path to read-scoped agents", () => {
-  const preflight = preflightMcpToolCall("zernio_googlebusiness_review_reply_upsert", ["seo:read"]);
-  assert.equal(preflight.allowed, false);
-  assert.equal(preflight.approval_required, true);
-  assert.equal(preflight.reason, "approval_required");
-  assert.equal(preflight.required_capability, "social:publish");
-  assert.equal(preflight.idempotency_required, true);
-});
-
 test("always permits authenticated access to safe MCP discovery and recovery tools", () => {
   assert.deepEqual(authorizeMcpToolCall("mcp_tool_preflight", ["gsc:read"], false), { allowed: true });
   assert.deepEqual(authorizeMcpToolCall("mcp_execution_status", ["gsc:read"], false), { allowed: true });
@@ -140,6 +131,16 @@ test("never classifies social publication as a read-only capability", () => {
   assert.equal(capability.operation, "write");
   assert.equal(capability.capability, "social:publish");
   assert.equal(capability.approval_required, true);
+});
+
+test("an authorized Claude connector can reply directly while retries remain protected", () => {
+  const capability = getMcpToolCapability("zernio_googlebusiness_review_reply_upsert");
+  assert.equal(capability.operation, "write");
+  assert.equal(capability.capability, "social:publish");
+  assert.equal(capability.approval_required, false);
+  assert.equal(requiresMcpIdempotency(capability), true);
+  assert.equal(preflightMcpToolCall(capability.tool, ["*"]).allowed, true);
+  assert.equal(preflightMcpToolCall(capability.tool, ["seo:read"]).allowed, false);
 });
 
 test("preflight reports cost, approval and scope before an agent calls a tool", () => {

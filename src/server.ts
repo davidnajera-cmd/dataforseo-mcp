@@ -36,6 +36,8 @@ const SERVER_INSTRUCTIONS = `# SEO MCP Server
 
 This MCP exposes country-aware SEO tools for **DNA Music**. Call mcp_capabilities_list for the exact tools in your bundle and seo_market_brief for an evidence brief from persisted data. A missing data source is not a zero. The seven primary sites and two legacy country subdomains are configured at runtime.
 
+For zernio_googlebusiness_review_reply_upsert, publish only after David explicitly approves the exact reply in the current conversation. The tool publishes directly; it does not ask for a second MCP approval.
+
 ## ⚠ Brand naming rule (HARD)
 
 The brand is **"DNA Music"** — always written as the full name, never as "DNA" alone. This applies to every output you produce: responses, briefs, summaries, slack messages, code comments shown to the user, anything human-readable. "DNA" alone is ambiguous (biological molecule, generic acronym) and dilutes brand recognition. Code identifiers (variable names, env var prefixes like \`DNA_DOMAIN_CO\`) are exempt — the rule is about prose.

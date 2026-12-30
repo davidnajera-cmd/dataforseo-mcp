@@ -943,7 +943,7 @@ export function registerZernioTools(server: McpServer) {
 
   server.tool(
     "zernio_googlebusiness_review_reply_upsert",
-    "Create or update the owner reply for a Google Business review.",
+    "Create or update the public owner reply for a Google Business review. Call only after David approves the exact reply in the conversation.",
     {
       account_id: z.string().optional().describe("Google Business account ID. Auto-selects when only one account exists in the target profile."),
       profile_id: z.string().optional().describe("Zernio profile ID. Uses ZERNIO_DEFAULT_PROFILE_ID if omitted."),

@@ -11,7 +11,7 @@ test("every registered tool has a reviewed, disjoint policy", () => {
     assert.equal(Number(ACTION_TOOL_NAMES.has(name)) + Number(PAID_TOOL_NAMES.has(name)) + Number(READ_TOOL_NAMES.has(name)), 1, name);
     const capability = getMcpToolCapability(name);
     assert.equal(capability.operation === "read", READ_TOOL_NAMES.has(name), name);
-    assert.equal(capability.approval_required, !READ_TOOL_NAMES.has(name), name);
+    assert.equal(capability.approval_required, !READ_TOOL_NAMES.has(name) && name !== "zernio_googlebusiness_review_reply_upsert", name);
   }
 });
 
@@ -24,7 +24,7 @@ test("publishing, review replies, ad boosts, sitemap changes, and paid jobs neve
   ]) {
     const capability = getMcpToolCapability(name);
     assert.notEqual(capability.operation, "read", name);
-    assert.equal(capability.approval_required, true, name);
+    assert.equal(capability.approval_required, name !== "zernio_googlebusiness_review_reply_upsert", name);
     assert.equal(capability.idempotent, false, name);
   }
 });
@@ -38,13 +38,12 @@ test("preflight uses authenticated scopes, not scopes claimed by the caller", as
   };
   const tool = "zernio_googlebusiness_review_reply_upsert";
   const full = JSON.parse((await preflight(["*"])({ tool, capability_scopes: [] })).content[0].text);
-  assert.equal(full.reason, "approval_required");
+  assert.equal(full.allowed, true);
+  assert.equal(full.approval_required, false);
   assert.equal(full.required_capability, "social:publish");
   const limited = JSON.parse((await preflight(["seo:read"])({ tool, capability_scopes: ["*"] })).content[0].text);
-  assert.equal(limited.reason, "approval_required");
+  assert.equal(limited.reason, "capability_scope_required");
   assert.equal(limited.allowed, false);
-  const boost = JSON.parse((await preflight(["seo:read"])({ tool: "zernio_ads_boost_post", capability_scopes: ["*"] })).content[0].text);
-  assert.equal(boost.reason, "capability_scope_required");
   const legacy = JSON.parse((await preflight([], true)({ tool })).content[0].text);
-  assert.equal(legacy.reason, "approval_required");
+  assert.equal(legacy.allowed, true);
 });

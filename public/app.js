@@ -191,7 +191,6 @@ filters.addEventListener("change", () => {
   else if (state.view !== "variables" && state.view !== "backlog") loadDashboard();
 });
 document.querySelector("#refreshVariables")?.addEventListener("click", () => loadVariables());
-document.querySelector("#refreshMcpApprovals")?.addEventListener("click", () => loadMcpApprovals());
 document.querySelector("#adminToken")?.addEventListener("input", (event) => {
   adminToken = event.target.value;
 });
@@ -2774,59 +2773,6 @@ async function loadVariables() {
     renderVariables(data.variables);
   } catch (error) {
     container.innerHTML = `<p class="summary">No se pudieron cargar variables: ${error.message}</p>`;
-  }
-}
-
-async function loadMcpApprovals() {
-  const container = document.querySelector("#mcpApprovalsList");
-  if (!container) return;
-  container.textContent = "Consultando solicitudes…";
-  try {
-    const response = await fetch("/api/mcp-approvals", { headers: { "x-admin-token": adminToken }, cache: "no-store" });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const { requests } = await response.json();
-    container.replaceChildren();
-    if (!requests.length) { container.textContent = "No hay solicitudes pendientes."; return; }
-    for (const request of requests) {
-      const card = document.createElement("article");
-      card.className = "variable-row";
-      const details = document.createElement("div");
-      const title = document.createElement("strong");
-      title.textContent = `Respuesta a reseña ${request.arguments.review_id}`;
-      const meta = document.createElement("p");
-      meta.textContent = `Cuenta ${request.arguments.account_id ?? "predeterminada"} · Clave MCP ${request.actor_key_id} · Vence ${new Date(request.expires_at).toLocaleString("es-CO")}`;
-      const comment = document.createElement("blockquote");
-      comment.textContent = request.arguments.comment;
-      details.append(title, meta, comment);
-      const actions = document.createElement("div");
-      for (const [decision, label] of [["approve", "Aprobar una vez"], ["reject", "Rechazar"]]) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "small-button";
-        button.textContent = label;
-        button.addEventListener("click", async () => {
-          if (decision === "approve" && !window.confirm(`¿Aprobar esta respuesta pública exacta?\n\n${request.arguments.comment}`)) return;
-          button.disabled = true;
-          try {
-            const result = await fetch("/api/mcp-approvals", {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json", "x-admin-token": adminToken },
-              body: JSON.stringify({ request_id: request.id, decision }),
-            });
-            if (!result.ok) throw new Error(`HTTP ${result.status}`);
-            await loadMcpApprovals();
-          } catch (error) {
-            button.disabled = false;
-            alert(`No se pudo registrar la decisión: ${error.message}`);
-          }
-        });
-        actions.append(button);
-      }
-      card.append(details, actions);
-      container.append(card);
-    }
-  } catch (error) {
-    container.textContent = `No se pudieron consultar solicitudes: ${error.message}`;
   }
 }
 
