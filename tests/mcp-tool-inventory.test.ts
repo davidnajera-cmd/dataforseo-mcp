@@ -28,3 +28,21 @@ test("publishing, review replies, ad boosts, sitemap changes, and paid jobs neve
     assert.equal(capability.idempotent, false, name);
   }
 });
+
+test("preflight uses authenticated scopes, not scopes claimed by the caller", async () => {
+  const preflight = (scopes: string[], allowLegacyMutations = false) => {
+    const server = createServer({ bundle: "full", capabilityScopes: scopes, allowLegacyMutations }) as unknown as {
+      _registeredTools: Record<string, { handler: (args: unknown) => Promise<{ content: Array<{ text: string }> }> }>;
+    };
+    return server._registeredTools.mcp_tool_preflight.handler;
+  };
+  const tool = "zernio_googlebusiness_review_reply_upsert";
+  const full = JSON.parse((await preflight(["*"])({ tool, capability_scopes: [] })).content[0].text);
+  assert.equal(full.reason, "approval_required");
+  assert.equal(full.required_capability, "social:publish");
+  const limited = JSON.parse((await preflight(["seo:read"])({ tool, capability_scopes: ["*"] })).content[0].text);
+  assert.equal(limited.reason, "capability_scope_required");
+  assert.equal(limited.allowed, false);
+  const legacy = JSON.parse((await preflight([], true)({ tool })).content[0].text);
+  assert.equal(legacy.reason, "approval_required");
+});
